@@ -1,4 +1,8 @@
-package com.adventuregame;
+package com.adventuregame.controller;
+
+import com.adventuregame.service.LibraryService;
+
+import com.adventuregame.service.GameService;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -10,8 +14,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
-import static com.adventuregame.GameModels.GameState;
-import static com.adventuregame.LibraryService.BookSummary;
+import static com.adventuregame.model.GameModels.GameState;
+import static com.adventuregame.service.LibraryService.BookSummary;
 
 /** Read-only: books are added by placing files in the library folder on the server. */
 @RestController

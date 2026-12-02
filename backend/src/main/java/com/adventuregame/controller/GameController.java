@@ -1,4 +1,7 @@
-package com.adventuregame;
+package com.adventuregame.controller;
+
+import com.adventuregame.model.GameCatalog;
+import com.adventuregame.service.GameService;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -13,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import static com.adventuregame.GameModels.*;
+import static com.adventuregame.model.GameModels.*;
 
 @RestController
 @RequestMapping("/api/games")
@@ -60,19 +63,19 @@ public class GameController {
         return games.choose(id, request.choiceIndex());
     }
 
-    @GetMapping("/{id}/save")
-    public GameSave save(@PathVariable String id) { return games.save(id); }
+    /** Stores the game on the server and returns a code the player can use later, on any device. */
+    @PostMapping("/{id}/resume-code")
+    public ResumeCodeResponse createResumeCode(@PathVariable String id) {
+        return new ResumeCodeResponse(games.createResumeCode(id));
+    }
 
-    @PostMapping("/restore")
-    public GameState restore(@RequestBody GameSave save) { return games.restore(save); }
+    @PostMapping("/resume")
+    public GameState resume(@RequestBody ResumeRequest request) {
+        return games.resume(request == null ? null : request.code());
+    }
 
     @DeleteMapping("/{id}")
     public void removeSession(@PathVariable String id) { games.stop(id); }
-
-    /** Same as DELETE, for navigator.sendBeacon when the tab closes (beacons can only POST). */
-    @PostMapping("/{id}/stop")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void stopOnUnload(@PathVariable String id) { games.stop(id); }
 
     private static void requireGenre(GenreRequest request) {
         if (request == null || request.genre() == null || !GameCatalog.GENRES.contains(request.genre())) {

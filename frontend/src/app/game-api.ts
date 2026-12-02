@@ -1,12 +1,11 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, NgZone, inject } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import { BookSummary, Difficulty, GameSave, GameState } from './game.model';
+import { BookSummary, Difficulty, GameState } from './game.model';
 
 @Injectable({ providedIn: 'root' })
 export class GameApi {
   private readonly http = inject(HttpClient);
-  private readonly zone = inject(NgZone);
   // Move this to environment.ts when you add a production build.
   private readonly baseUrl = 'http://localhost:8081/api/games';
   private readonly libraryUrl = 'http://localhost:8081/api/library';
@@ -45,21 +44,16 @@ export class GameApi {
     return this.http.post<GameState>(`${this.baseUrl}/${gameId}/choices`, { choiceIndex });
   }
 
-  save(gameId: string): Observable<GameSave> {
-    return this.http.get<GameSave>(`${this.baseUrl}/${gameId}/save`);
+  createResumeCode(gameId: string): Observable<{ code: string }> {
+    return this.http.post<{ code: string }>(`${this.baseUrl}/${gameId}/resume-code`, {});
   }
 
-  restore(save: GameSave): Observable<GameState> {
-    return this.http.post<GameState>(`${this.baseUrl}/restore`, save);
+  resume(code: string): Observable<GameState> {
+    return this.http.post<GameState>(`${this.baseUrl}/resume`, { code });
   }
 
   stop(gameId: string): Observable<void> {
     return this.http.delete<void>(`${this.baseUrl}/${gameId}`);
-  }
-
-  /** For when the tab closes: Angular requests do not finish during unload, a beacon does. */
-  stopOnUnload(gameId: string): void {
-    navigator.sendBeacon(`${this.baseUrl}/${gameId}/stop`);
   }
 
   /**
@@ -70,9 +64,9 @@ export class GameApi {
     return new Observable<GameState>(subscriber => {
       const source = new EventSource(`${this.baseUrl}/${gameId}/events`);
       source.addEventListener('state', (event: Event) =>
-        this.zone.run(() => subscriber.next(JSON.parse((event as MessageEvent).data) as GameState)));
-      source.addEventListener('done', () => this.zone.run(() => subscriber.complete()));
-      source.onerror = () => this.zone.run(() => subscriber.error(new Error('Event stream lost')));
+        subscriber.next(JSON.parse((event as MessageEvent).data) as GameState));
+      source.addEventListener('done', () => subscriber.complete());
+      source.onerror = () => subscriber.error(new Error('Event stream lost'));
       return () => source.close();
     });
   }

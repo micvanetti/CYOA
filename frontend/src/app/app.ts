@@ -1,15 +1,16 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { Subscription, catchError, switchMap, takeWhile, timer } from 'rxjs';
 import { GameApi } from './game-api';
-import { BookSummary, Choice, Difficulty, GameSave, GameState } from './game.model';
+import { BookSummary, Choice, Difficulty, GameState } from './game.model';
 
 interface GenreCard { name: string; label: string; description: string; }
-interface DifficultyCard { name: Difficulty; description: string; }
 
 @Component({
   selector: 'app-root',
   standalone: true,
+  imports: [NgTemplateOutlet],
   templateUrl: './app.html',
   styleUrl: './app.css'
 })
@@ -26,16 +27,12 @@ export class App implements OnInit, OnDestroy {
     { name: 'Steampunk & Alternate Reality', label: 'Alternate Reality', description: 'Retro-tech, zeppelins, and strange alternate worlds with branching stories.' },
     { name: 'Prison Break', label: 'Prison Break', description: 'Plan an escape from a castle, prison, or another heavily guarded place.' }
   ];
-  protected readonly difficulties: DifficultyCard[] = [
-    { name: 'Easy', description: 'Low health loss; death is unlikely unless you repeatedly take risks.' },
-    { name: 'Medium', description: 'A balanced mix of safe and dangerous choices.' },
-    { name: 'Hard', description: 'Risky choices can cost much more health.' },
-    { name: 'Very Hard', description: 'Most dangerous choices can be fatal after only a few mistakes.' }
-  ];
+  protected readonly difficulties: Difficulty[] = ['Easy', 'Medium', 'Hard', 'Very Hard'];
 
-  protected readonly totalSections = 10;
   protected readonly game = signal<GameState | null>(null);
   protected readonly loading = signal(false);
+  protected readonly resumeCode = signal<string | null>(null);
+  protected readonly resumeOpen = signal(false);
   protected readonly saving = signal(false);
   protected readonly error = signal('');
   protected readonly selectedGenre = signal('');
@@ -62,11 +59,9 @@ export class App implements OnInit, OnDestroy {
     const game = this.game();
     return game?.adventure.sections.find(item => item.id === game.currentSectionId) ?? null;
   });
-  protected readonly sectionsWritten = computed(() => this.game()?.adventure.sections.length ?? 0);
-  protected readonly progress = computed(() =>
-    Math.min(100, Math.round((this.sectionsWritten() / this.totalSections) * 100)));
   protected readonly healthPoints = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
+  private lastSave?: { position: string; code: string };
   private streamSub?: Subscription;
   private warmTimer?: ReturnType<typeof setTimeout>;
   private libraryTimer?: ReturnType<typeof setTimeout>;
@@ -170,13 +165,9 @@ export class App implements OnInit, OnDestroy {
 
   /** On the setup screen this only records the choice; it is sent as soon as the opening page exists. */
   protected chooseDifficulty(difficulty: Difficulty): void {
-    if (this.setup()) {
-      if (this.chosenDifficulty()) return;
-      this.chosenDifficulty.set(difficulty);
-      if (this.game()) this.sendDifficulty(difficulty);
-      return;
-    }
-    this.sendDifficulty(difficulty);
+    if (!this.setup() || this.chosenDifficulty()) return;
+    this.chosenDifficulty.set(difficulty);
+    if (this.game()) this.sendDifficulty(difficulty);
   }
 
   private sendDifficulty(difficulty: Difficulty): void {
@@ -184,7 +175,12 @@ export class App implements OnInit, OnDestroy {
     if (!game || game.difficulty || this.loading()) return;
     this.loading.set(true);
     this.api.chooseDifficulty(game.gameId, difficulty).subscribe({
-      next: state => { this.applyState(state); this.loading.set(false); this.setup.set(null); },
+      next: state => {
+        this.applyState(state);
+        if (state.storyGenerating) this.followStory(state.gameId);
+        this.loading.set(false);
+        this.setup.set(null);
+      },
       error: error => {
         this.error.set(this.errorMessage(error, 'Could not set the difficulty.'));
         this.chosenDifficulty.set(null);
@@ -253,54 +249,40 @@ export class App implements OnInit, OnDestroy {
 
   // ------------------------------------------------------------ save and restore
 
+  protected copyResumeCode(): void {
+    const code = this.resumeCode();
+    if (code) navigator.clipboard?.writeText(code).catch(() => undefined);
+  }
+
+  protected resumeWithCode(code: string): void {
+    if (!code.trim() || this.loading()) return;
+    this.error.set('');
+    this.loading.set(true);
+    this.selectedGenre.set('saved');
+    this.api.resume(code).subscribe({
+      next: state => { this.resumeOpen.set(false); this.openNewGame(state); this.loading.set(false); },
+      error: error => { this.error.set(this.errorMessage(error, 'Could not resume this game.')); this.loading.set(false); }
+    });
+  }
+
+  /** "Save progress": stores the game on the server and shows a code to continue it later, on any device. */
   protected saveProgress(): void {
     const game = this.game();
     if (!game || !game.storyReady || !game.difficulty || this.saving()) return;
+    // Same game, same place: show the code we already have instead of making a new one.
+    const position = `${game.gameId}:${game.currentSectionId}:${game.health}:${game.finished}`;
+    if (this.lastSave?.position === position) { this.resumeCode.set(this.lastSave.code); return; }
     this.error.set('');
     this.saving.set(true);
-    this.api.save(game.gameId).subscribe({
-      next: save => { this.downloadSave(save); this.saving.set(false); },
+    this.api.createResumeCode(game.gameId).subscribe({
+      next: result => { this.lastSave = { position, code: result.code }; this.resumeCode.set(result.code); this.saving.set(false); },
       error: error => { this.error.set(this.errorMessage(error, 'Could not save your game.')); this.saving.set(false); }
     });
   }
 
-  private downloadSave(save: GameSave): void {
-    const blob = new Blob([JSON.stringify(save, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `${save.adventure.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-save.json`;
-    anchor.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
-  protected loadSavedGame(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file) return;
-    this.error.set('');
-    this.loading.set(true);
-    this.selectedGenre.set('saved');
-    file.text().then(text => {
-      const save: unknown = JSON.parse(text);
-      if (!this.isGameSave(save)) throw new Error('Choose a save file created by this app.');
-      this.api.restore(save).subscribe({
-        next: state => { this.openNewGame(state); this.loading.set(false); input.value = ''; },
-        error: error => { this.error.set(this.errorMessage(error, 'Could not restore this save.')); this.loading.set(false); input.value = ''; }
-      });
-    }).catch(error => {
-      this.error.set(error instanceof SyntaxError ? 'The save file is not valid JSON.' : error.message);
-      this.loading.set(false);
-      input.value = '';
-    });
-  }
-
-  private isGameSave(value: unknown): value is GameSave {
-    if (!value || typeof value !== 'object') return false;
-    const save = value as Partial<GameSave>;
-    return save.format === 'adventure-game-save' && save.version === 1
-      && !!save.adventure && Array.isArray(save.adventure.sections)
-      && typeof save.currentSectionId === 'number' && typeof save.health === 'number';
+  protected openResumeForm(): void {
+    this.resumeOpen.set(true);
+    window.setTimeout(() => document.querySelector<HTMLInputElement>('.resume-form input')?.focus());
   }
 
   // ------------------------------------------------------------ browser history
@@ -312,6 +294,7 @@ export class App implements OnInit, OnDestroy {
 
   /** A freshly started game gets its own history entry, so the browser's Back button returns to the library. */
   private openNewGame(state: GameState): void {
+    this.resumeCode.set(null);
     this.applyState(state);
     history.pushState(null, '', `#/play/${state.gameId}`);
   }
@@ -358,6 +341,7 @@ export class App implements OnInit, OnDestroy {
     this.chosenDifficulty.set(null);
     this.error.set('');
     this.game.set(null);
+    this.resumeCode.set(null);
     this.loadLibrary();
   }
 
@@ -374,45 +358,6 @@ export class App implements OnInit, OnDestroy {
   }
 
   protected dismissError(): void { this.error.set(''); }
-
-  /** Arrow keys move the highlight through the current menu; Enter then activates it. */
-  private moveMenuFocus(step: number): void {
-    const options = Array.from(document.querySelectorAll<HTMLButtonElement>('.opt:not(:disabled)'));
-    if (!options.length) return;
-    const current = options.indexOf(document.activeElement as HTMLButtonElement);
-    const next = current < 0
-      ? (step > 0 ? 0 : options.length - 1)
-      : (current + step + options.length) % options.length;
-    options[next].focus();
-  }
-
-  /** Number keys pick menu entries: genres on the home screen, difficulty next, then story choices. */
-  @HostListener('window:keydown', ['$event'])
-  protected onKey(event: KeyboardEvent): void {
-    if (event.ctrlKey || event.metaKey || event.altKey || this.loading()) return;
-    const target = event.target as HTMLElement | null;
-    if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      this.moveMenuFocus(event.key === 'ArrowDown' ? 1 : -1);
-      event.preventDefault();
-      return;
-    }
-    if (!/^[1-9]$/.test(event.key)) return;
-    const index = Number(event.key) - 1;
-    const game = this.game();
-    if (this.setup()) {
-      const difficulty = this.difficulties[index];
-      if (difficulty) this.chooseDifficulty(difficulty.name);
-    } else if (!game) {
-      const genre = this.genres[index];
-      if (genre) this.startAdventure(genre.name);
-    } else if (!game.difficulty) {
-      const difficulty = this.difficulties[index];
-      if (difficulty) this.chooseDifficulty(difficulty.name);
-    } else {
-      this.choose(index);
-    }
-  }
 
   // ------------------------------------------------------------ helpers
 

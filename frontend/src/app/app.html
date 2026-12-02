@@ -1,18 +1,37 @@
 <main class="page">
-  <header class="site-header">
-    <a class="pill" href="#/" (click)="goHome($event)">Adventure Books</a>
-    @if (!game() && !setup()) {
-      <button type="button" class="memory-btn" (click)="saveFile.click()" [disabled]="loading()">
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+  <ng-template #floppy>
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
           <path class="floppy-body" d="M3 3h15l3 3v15H3z"/>
           <rect class="floppy-shutter" x="7" y="3" width="9" height="6"/>
           <rect class="floppy-slot" x="12.5" y="4" width="2.5" height="4"/>
           <rect class="floppy-label" x="6" y="13" width="12" height="8"/>
           <path class="floppy-lines" d="M8 16h8M8 18.5h8"/>
         </svg>
-        <span>Insert memory card</span>
-      </button>
-      <input #saveFile type="file" hidden accept=".json,application/json" (change)="loadSavedGame($event)" [disabled]="loading()">
+  </ng-template>
+  <ng-template #errorBox>
+    <div class="msgbox" role="alert">
+      <span class="badge">Error</span>
+      <p>{{ error() }}</p>
+      <button type="button" class="cta" (click)="dismissError()">OK</button>
+    </div>
+  </ng-template>
+
+  <header class="site-header">
+    <a class="pill" href="#/" (click)="goHome($event)">Adventure Books</a>
+    @if (!game() && !setup()) {
+      @if (resumeOpen()) {
+        <form class="resume-form" (submit)="$event.preventDefault(); resumeWithCode(codeInput.value)">
+          <input #codeInput class="search" type="text" autocomplete="off" aria-label="Resume code"
+                 placeholder="********" (keydown.escape)="resumeOpen.set(false)">
+          <button type="submit" class="memory-btn" [disabled]="loading()">Continue</button>
+          <button type="button" class="close-btn" aria-label="Close" (click)="resumeOpen.set(false)">✕</button>
+        </form>
+      } @else {
+        <button type="button" class="memory-btn" (click)="openResumeForm()" [disabled]="loading()">
+          <ng-container [ngTemplateOutlet]="floppy"/>
+          <span>Insert resume code</span>
+        </button>
+      }
     }
   </header>
 
@@ -52,7 +71,6 @@
                 </button>
               }
             </div>
-            <p class="hint">Tip: click a card, use ↑ ↓ and Enter, or press 1–8.</p>
           }
         </div>
       </div>
@@ -77,6 +95,7 @@
                 @for (book of visibleBooks(); track book.id) {
                   <button type="button" class="opt book" (click)="startBook(book)" [disabled]="loading()">
                     <span class="book-genre" [class.waiting]="!book.genre">{{ book.genre ? genreLabel(book.genre) : 'Cataloguing…' }}</span>
+                    <span class="book-level">{{ book.difficulty }}</span>
                     <strong class="book-title">{{ book.title }}</strong>
                     @if (book.author) { <span class="book-author">by {{ book.author }}</span> }
                     @if (book.description) { <span class="book-text">{{ book.description }}</span> }
@@ -96,11 +115,7 @@
 
       @if (error()) {
         <div class="content narrow">
-          <div class="msgbox" role="alert">
-            <span class="badge">Error</span>
-            <p>{{ error() }}</p>
-            <button type="button" class="cta" (click)="dismissError()">OK</button>
-          </div>
+          <ng-container [ngTemplateOutlet]="errorBox"/>
         </div>
       }
     </section>
@@ -116,26 +131,19 @@
         </nav>
 
         @if (error()) {
-          <div class="msgbox" role="alert">
-            <span class="badge">Error</span>
-            <p>{{ error() }}</p>
-            <button type="button" class="cta" (click)="dismissError()">OK</button>
-          </div>
+          <ng-container [ngTemplateOutlet]="errorBox"/>
         }
 
         <section class="choice-block">
           <h2>Choose your fate</h2>
           <p class="dim">How dangerous should this adventure be?</p>
           <div class="menu">
-            @for (difficulty of difficulties; track difficulty.name; let i = $index) {
-              <button type="button" class="opt tile" [attr.data-level]="difficulty.name"
-                      [class.picked]="chosenDifficulty() === difficulty.name"
-                      (click)="chooseDifficulty(difficulty.name)" [disabled]="chosenDifficulty() !== null">
+            @for (difficulty of difficulties; track difficulty; let i = $index) {
+              <button type="button" class="opt tile" [attr.data-level]="difficulty"
+                      [class.picked]="chosenDifficulty() === difficulty"
+                      (click)="chooseDifficulty(difficulty)" [disabled]="chosenDifficulty() !== null">
                 <span class="num">{{ i + 1 }}</span>
-                <span class="label">
-                  <strong class="level-name">{{ difficulty.name }}</strong>
-                  <span class="desc">{{ difficulty.description }}</span>
-                </span>
+                <span class="label"><strong class="level-name">{{ difficulty }}</strong></span>
               </button>
             }
           </div>
@@ -143,7 +151,6 @@
             <p class="dim" role="status">Turning to the first page…</p>
             <div class="progress indeterminate" aria-hidden="true"><div class="bar"></div></div>
           }
-          <p class="hint">Tip: press a number key or click.</p>
         </section>
       </div>
     </section>
@@ -157,7 +164,7 @@
         <nav class="actions" aria-label="Game actions">
           <button type="button" class="link" (click)="backToLibrary()">Back to library</button>
           <button type="button" class="memory-btn" (click)="saveProgress()"
-                  [disabled]="saving() || !game()!.storyReady || !game()!.difficulty">
+                  [disabled]="saving() || resumeCode() !== null || !game()!.storyReady || !game()!.difficulty">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path class="floppy-body" d="M3 3h15l3 3v15H3z"/>
               <rect class="floppy-shutter" x="7" y="3" width="9" height="6"/>
@@ -168,6 +175,16 @@
             <span>{{ saving() ? 'Saving…' : 'Save progress' }}</span>
           </button>
         </nav>
+
+        @if (resumeCode(); as code) {
+          <div class="code-box">
+            <span class="code-label">Your resume code</span>
+            <span class="code">{{ code }}</span>
+            <button type="button" class="memory-btn" (click)="copyResumeCode()">Copy</button>
+            <button type="button" class="close-btn" aria-label="Close" (click)="resumeCode.set(null)">✕</button>
+            <p class="hint">Enter it on the home page to continue on any device. Valid 90 days after you last use it.</p>
+          </div>
+        }
 
         <div class="meta">
           <div class="tags">
@@ -186,11 +203,7 @@
         </div>
 
         @if (error()) {
-          <div class="msgbox" role="alert">
-            <span class="badge">Error</span>
-            <p>{{ error() }}</p>
-            <button type="button" class="cta" (click)="dismissError()">OK</button>
-          </div>
+          <ng-container [ngTemplateOutlet]="errorBox"/>
         }
 
         @if (game()!.dead) {
@@ -230,44 +243,25 @@
 
             <div class="branch" aria-hidden="true"></div>
 
-            @if (!game()!.difficulty) {
-              <section class="choice-block">
-                <h2>Choose your fate</h2>
-                <div class="menu">
-                  @for (difficulty of difficulties; track difficulty.name; let i = $index) {
-                    <button type="button" class="opt tile" [attr.data-level]="difficulty.name"
-                            (click)="chooseDifficulty(difficulty.name)" [disabled]="loading()">
-                      <span class="num">{{ i + 1 }}</span>
-                      <span class="label">
-                        <strong class="level-name">{{ difficulty.name }}</strong>
-                        <span class="desc">{{ difficulty.description }}</span>
-                      </span>
-                    </button>
-                  }
-                </div>
-              </section>
-            } @else {
-              <section class="choice-block">
-                <h2>What do you do?</h2>
-                @if (game()!.storyGenerating) {
-                  <p class="dim" role="status">The next pages are still being written while you read…</p>
+            <section class="choice-block">
+              <h2>What do you do?</h2>
+              @if (game()!.storyGenerating) {
+                <p class="dim" role="status">The next pages are still being written while you read…</p>
+              }
+              <div class="menu choices">
+                @for (choice of currentSection.options ?? []; track $index; let i = $index) {
+                  <button type="button" class="opt tile" (click)="choose($index)"
+                          [disabled]="loading() || !isReady(choice)">
+                    <span class="num">{{ i + 1 }}</span>
+                    <span class="label">
+                      <strong>{{ choice.description }}</strong>
+                      @if (!isReady(choice)) { <span class="desc">The path ahead is still being written…</span> }
+                    </span>
+                  </button>
                 }
-                <div class="menu choices">
-                  @for (choice of currentSection.options ?? []; track $index; let i = $index) {
-                    <button type="button" class="opt tile" (click)="choose($index)"
-                            [disabled]="loading() || !isReady(choice)">
-                      <span class="num">{{ i + 1 }}</span>
-                      <span class="label">
-                        <strong>{{ choice.description }}</strong>
-                        @if (!isReady(choice)) { <span class="desc">The path ahead is still being written…</span> }
-                      </span>
-                    </button>
-                  }
-                </div>
-                @if (loading()) { <p class="dim" role="status">Turning the page…</p> }
-                <p class="hint">Tip: press a number key, use ↑ ↓ and Enter, or click.</p>
-              </section>
-            }
+              </div>
+              @if (loading()) { <p class="dim" role="status">Turning the page…</p> }
+            </section>
 
             @if (game()!.storyError) {
               <div class="msgbox" role="alert">
@@ -279,16 +273,6 @@
           </article>
         }
 
-        <footer class="status-foot" role="status">
-          @if (game()!.storyGenerating) {
-            <span>Writing the story… {{ sectionsWritten() }} of {{ totalSections }} scenes</span>
-            <div class="progress" aria-hidden="true"><div class="bar" [style.width.%]="progress()"></div></div>
-          } @else if (game()!.storyError) {
-            <span>The story could not be finished</span>
-          } @else {
-            <span>The whole story is ready</span>
-          }
-        </footer>
       </div>
     </section>
   }

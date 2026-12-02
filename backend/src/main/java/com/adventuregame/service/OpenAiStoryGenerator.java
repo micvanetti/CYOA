@@ -1,4 +1,8 @@
-package com.adventuregame;
+package com.adventuregame.service;
+
+import com.adventuregame.config.AppProperties;
+import com.adventuregame.exception.StoryFormatException;
+import com.adventuregame.util.StoryPlan;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,10 +25,10 @@ import java.util.Map;
 import java.util.concurrent.Semaphore;
 import java.util.function.Function;
 
-import static com.adventuregame.GameModels.Adventure;
-import static com.adventuregame.GameModels.Choice;
-import static com.adventuregame.GameModels.Opening;
-import static com.adventuregame.GameModels.Section;
+import static com.adventuregame.model.GameModels.Adventure;
+import static com.adventuregame.model.GameModels.Choice;
+import static com.adventuregame.model.GameModels.Opening;
+import static com.adventuregame.model.GameModels.Section;
 
 /**
  * Talks to the OpenAI Responses API. Two kinds of calls:
@@ -44,10 +48,21 @@ public class OpenAiStoryGenerator {
             HEALTH AND CHOICES:
             - The player begins with 10 health. Choice descriptions name only the action; never put health numbers, damage amounts or health-loss labels in descriptions.
             - Every choice has a consequenceText (one short sentence, no exact health numbers) and an integer healthChange from -10 through +5.
-            - Write for Medium difficulty: risky actions usually cost 2 to 4 health, safe actions cost 0 or restore 1 or 2. The app adjusts the numbers for other difficulties later.
+            - {DIFFICULTY_RULE}
             - Each pair of choices offers a safer and a riskier action. Match the consequenceText to the danger of the event.
             - Keep the plot original, genre-specific, readable and internally consistent. Do not include markdown, commentary or extra fields.
             """;
+
+    /** What the player picked decides how dangerous the story is written; maxLoss caps one odd model value. */
+    private record Level(String rule, int maxLoss) { }
+
+    private static final Map<String, Level> LEVELS = Map.of(
+            "Easy", new Level("Write for EASY difficulty: risky actions cost 1 or 2 health, safe actions cost 0 or restore 1 to 3. A careful player should almost never die.", 2),
+            "Medium", new Level("Write for MEDIUM difficulty: risky actions usually cost 2 to 4 health, safe actions cost 0 or restore 1 or 2.", 4),
+            "Hard", new Level("Write for HARD difficulty: risky actions cost 3 to 6 health, even careful actions sometimes cost 1 or 2, and restoring health is rare.", 6),
+            "Very Hard", new Level("Write for VERY HARD difficulty: risky actions cost 4 to 8 health, careful actions usually cost 1 or 2, restoring health is almost never possible, and a few mistakes are fatal.", 8));
+
+    private static Level level(String difficulty) { return LEVELS.getOrDefault(difficulty, LEVELS.get("Medium")); }
 
     private static final String OPENING_INSTRUCTIONS = """
             You write compact, coherent, branching choose-your-own-adventure stories.
@@ -71,7 +86,7 @@ public class OpenAiStoryGenerator {
             - Section 9 is the victory ending. Section 10 is the failure ending.
             - Sections 5, 7 and 8 can be reached from more than one earlier scene, so summarise them in a way that works whichever way the player arrived.
             - No choice from sections 1 through 6 leads directly to an ending.
-            """ + HEALTH_RULES;
+            """ + HEALTH_RULES.replace("{DIFFICULTY_RULE}", LEVELS.get("Medium").rule());
 
     private static final String WAVE_INSTRUCTIONS = """
             You write part of a compact, coherent, branching choose-your-own-adventure story whose plan is already fixed.
@@ -121,12 +136,15 @@ public class OpenAiStoryGenerator {
                 content -> toOpening(genre, parse(content, OpeningDto.class))));
     }
 
-    public List<Section> generateSections(Opening opening, List<Integer> ids) {
+    /** Writes some of sections 2-10, as dangerous as the chosen difficulty asks. */
+    public List<Section> generateSections(Opening opening, List<Integer> ids, String difficulty) {
         String input = waveInput(opening, ids);
         int maxTokens = TOKENS_PER_SECTION * ids.size() + WAVE_TOKEN_OVERHEAD;
-        return generate(new Call<>("sections " + ids, config.waveModel(), WAVE_INSTRUCTIONS, input,
+        Level level = level(difficulty);
+        return generate(new Call<>("sections " + ids, config.waveModel(),
+                WAVE_INSTRUCTIONS.replace("{DIFFICULTY_RULE}", level.rule()), input,
                 maxTokens, "story_sections", waveSchema(ids.size()),
-                content -> toSections(ids, parse(content, WaveDto.class))));
+                content -> toSections(ids, parse(content, WaveDto.class), level.maxLoss())));
     }
 
     // ---------------------------------------------------------------- prompts
@@ -186,12 +204,12 @@ public class OpenAiStoryGenerator {
             throw new StoryFormatException("The opening was incomplete.");
         }
         Section begin = StoryPlan.assemble(StoryPlan.OPENING_ID, dto.opening().text().strip(),
-                toChoices(dto.opening().options()));
+                toChoices(dto.opening().options(), level("Medium").maxLoss()));
         Adventure adventure = new Adventure(dto.title().strip(), genre, List.of(begin));
         return new Opening(adventure, dto.premise().strip(), List.copyOf(dto.outline()));
     }
 
-    private List<Section> toSections(List<Integer> ids, WaveDto dto) {
+    private List<Section> toSections(List<Integer> ids, WaveDto dto, int maxLoss) {
         if (dto == null || dto.sections() == null) throw new StoryFormatException("No sections returned.");
         Map<Integer, SectionDto> byId = new HashMap<>();
         for (SectionDto section : dto.sections()) {
@@ -201,18 +219,18 @@ public class OpenAiStoryGenerator {
         for (int id : ids) {
             SectionDto section = byId.get(id);
             if (section == null || isBlank(section.text())) throw new StoryFormatException("Section " + id + " is missing.");
-            result.add(StoryPlan.assemble(id, section.text().strip(), toChoices(section.options())));
+            result.add(StoryPlan.assemble(id, section.text().strip(), toChoices(section.options(), maxLoss)));
         }
         return result;
     }
 
-    private static List<Choice> toChoices(List<ChoiceDto> choices) {
+    private static List<Choice> toChoices(List<ChoiceDto> choices, int maxLoss) {
         if (choices == null) return List.of();
         List<Choice> result = new ArrayList<>();
         for (ChoiceDto choice : choices) {
             if (choice == null) continue;
-            // Generated losses are capped at 4 so one odd model value cannot distort a difficulty level.
-            Integer change = choice.healthChange() == null ? null : Math.max(-4, choice.healthChange());
+            // Losses are capped per difficulty so one odd model value cannot distort the level.
+            Integer change = choice.healthChange() == null ? null : Math.max(-maxLoss, choice.healthChange());
             result.add(new Choice(choice.description(), choice.consequenceText(), change, null));
         }
         return result;

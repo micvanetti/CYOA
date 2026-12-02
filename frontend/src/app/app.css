@@ -212,8 +212,7 @@ button:focus-visible { outline: 3px dashed #000; outline-offset: 3px; }
 .book-author { color: var(--text); font-style: italic; }
 .book-text { color: var(--text); font-size: 15px; line-height: 1.4; }
 .book-cta { margin-top: 8px; border-bottom: 2px solid var(--red); color: var(--red); font-size: 13px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
-.book-genre {
-  margin-bottom: 24px;
+.book-genre, .book-level {
   padding: 2px 10px;
   border: 2px solid #000;
   border-radius: 999px;
@@ -224,6 +223,8 @@ button:focus-visible { outline: 3px dashed #000; outline-offset: 3px; }
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
+.book-genre { margin-bottom: 8px; }
+.book-level { margin-bottom: 24px; background: var(--tan); }
 .waiting { font-style: italic; opacity: 0.65; }
 .empty { text-align: center; }
 
@@ -462,19 +463,6 @@ button:focus-visible { outline: 3px dashed #000; outline-offset: 3px; }
 
 /* ---------- footers ---------- */
 
-.status-foot {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-top: 30px;
-  padding-top: 12px;
-  border-top: 1px solid #000;
-  color: var(--text);
-  font-size: 15px;
-}
-
-.status-foot .progress { flex: 1; max-width: 240px; }
-
 .site-footer {
   padding: 18px 16px;
   background: var(--text);
@@ -491,3 +479,12 @@ button:focus-visible { outline: 3px dashed #000; outline-offset: 3px; }
   .story-text { font-size: 20px; }
   .tile strong { font-size: 18px; }
 }
+.code-box { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; background: #fff; border: 2px solid #000; box-shadow: 4px 4px 0 #000; padding: 14px 16px; margin-bottom: 20px; }
+.code-label { font-weight: 700; }
+.code { font-family: ui-monospace, Consolas, monospace; font-size: 22px; font-weight: 700; letter-spacing: 1px; }
+.code-box .hint { flex-basis: 100%; margin: 0; }
+.code-box .close-btn { margin-left: auto; }
+.resume-form { display: flex; align-items: center; gap: 8px; }
+.resume-form .search { flex: 0 1 180px; text-align: center; font-family: ui-monospace, Consolas, monospace; text-transform: uppercase; }
+.close-btn { font: inherit; font-weight: 700; background: none; border: 2px solid #000; width: 36px; height: 36px; cursor: pointer; }
+.close-btn:hover { background: var(--tan); }

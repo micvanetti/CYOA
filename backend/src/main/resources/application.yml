@@ -1,5 +1,7 @@
 server:
   port: 8081
+  compression:
+    enabled: true             # JSON responses shrink to about a quarter; event streams are not compressed
 
 spring:
   threads:
@@ -8,6 +10,13 @@ spring:
   mvc:
     async:
       request-timeout: 300000
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/adventure}
+    username: ${DB_USER:adventure}
+    password: ${DB_PASSWORD:adventure}   # local default; set DB_PASSWORD in production
+  sql:
+    init:
+      mode: always             # runs schema.sql at start (CREATE TABLE IF NOT EXISTS, safe to repeat)
 
 app:
   cors:
@@ -24,7 +33,8 @@ app:
   game:
     opening-pool-size: 2        # ready-made openings kept per genre (0 disables the pool)
     warm-on-startup: false      # true = fill every genre's pool at startup (8 genres x pool size calls)
-    session-ttl: 2h
+    session-ttl: 30m          # idle time after which a game is removed; reloading the page does not end it
+    saved-game-ttl: 90d       # a resume code stops working after this long without being used
   library:
     directory: library          # drop book .json files here; the list refreshes by itself
   ollama:

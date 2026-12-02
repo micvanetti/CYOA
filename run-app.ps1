@@ -27,6 +27,12 @@ if (-not (Test-Path (Join-Path $frontendPath 'node_modules'))) {
     try { npm install; if ($LASTEXITCODE -ne 0) { throw 'Frontend dependency installation failed.' } }
     finally { Pop-Location }
 }
+if (Get-Command docker -ErrorAction SilentlyContinue) {
+    docker compose -f (Join-Path $PSScriptRoot 'docker-compose.yml') up -d --wait db
+    if ($LASTEXITCODE -ne 0) { throw 'Could not start the Postgres container.' }
+} else {
+    Write-Warning 'Docker was not found. Start Postgres yourself (database "adventure", user "adventure", password "adventure" on localhost:5432).'
+}
 Start-Process powershell.exe -WorkingDirectory $backendPath -ArgumentList '-NoExit', '-Command', 'mvn spring-boot:run'
 Start-Process powershell.exe -WorkingDirectory $frontendPath -ArgumentList '-NoExit', '-Command', 'npm start'
 Start-Process 'http://localhost:4201'

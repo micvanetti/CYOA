@@ -1,4 +1,7 @@
-package com.adventuregame;
+package com.adventuregame.service;
+
+import com.adventuregame.config.AppProperties;
+import com.adventuregame.util.BookDifficulty;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.annotation.PreDestroy;
@@ -10,6 +13,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -22,7 +26,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentMap;
 import java.util.stream.Stream;
 
-import static com.adventuregame.GameModels.*;
+import static com.adventuregame.model.GameModels.*;
 
 /**
  * Reads ready-made books (one .json file each) from a folder on the server.
@@ -51,23 +55,19 @@ public class LibraryService {
      * otherwise from Ollama; "pending" means Ollama has not answered yet.
      */
     public record BookSummary(String id, String title, String author, String description, String genre,
-                              int sections, boolean pending) { }
+                              String difficulty, int sections, boolean pending) { }
 
     private record Book(String id, String title, String author, String fileDescription, String fileGenre,
-                        Adventure adventure, int startId, String fileSignature) { }
-
-    /** Cached Ollama answer for one book file version. */
-    record Meta(String fileSignature, String description, String genre, boolean failed, long retryAt) { }
-
-    record CacheFile(Map<String, Meta> books) { }
+                        Adventure adventure, int startId, String difficulty, Path file) { }
 
     private static final long RETRY_AFTER_MS = 60_000;
 
     private final ObjectMapper objectMapper;
     private final OllamaBookDescriber describer;
     private final Path directory;
-    private final Path cacheFile;
-    private final ConcurrentMap<String, Meta> metas = new ConcurrentHashMap<>();
+    /** Answers from Ollama, shown at once; they are also written into the book's file, which is where they live. */
+    private final ConcurrentMap<String, OllamaBookDescriber.Described> described = new ConcurrentHashMap<>();
+    private final ConcurrentMap<String, Long> retryAt = new ConcurrentHashMap<>();
     private final Set<String> inFlight = ConcurrentHashMap.newKeySet();
     private final ExecutorService describing = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("library-describer").factory());
     private String signature = null;
@@ -77,13 +77,11 @@ public class LibraryService {
         this.objectMapper = objectMapper;
         this.describer = describer;
         this.directory = Path.of(props.library().directory()).toAbsolutePath();
-        this.cacheFile = directory.resolve(".cache").resolve("metadata.json");
         try {
             Files.createDirectories(directory);
         } catch (IOException exception) {
             log.warn("Could not create the library folder {}: {}", directory, exception.getMessage());
         }
-        loadCache();
         log.info("Library folder: {}", directory);
     }
 
@@ -110,15 +108,14 @@ public class LibraryService {
     // ---------------------------------------------------------------- descriptions from Ollama
 
     private BookSummary summary(Book book) {
-        Meta meta = metas.get(book.id());
-        boolean current = meta != null && meta.fileSignature().equals(book.fileSignature());
-        boolean ok = current && !meta.failed();
-        String description = book.fileDescription() != null ? book.fileDescription() : ok ? meta.description() : null;
-        String genre = book.fileGenre() != null ? book.fileGenre() : ok ? meta.genre() : null;
+        OllamaBookDescriber.Described answer = described.get(book.id());
+        String description = book.fileDescription() != null ? book.fileDescription() : answer != null ? answer.description() : null;
+        String genre = book.fileGenre() != null ? book.fileGenre() : answer != null ? answer.genre() : null;
         boolean needed = description == null || genre == null;
-        boolean waiting = describer.enabled() && needed && !(current && meta.failed() && System.currentTimeMillis() < meta.retryAt());
+        Long retry = retryAt.get(book.id());
+        boolean waiting = describer.enabled() && needed && (retry == null || System.currentTimeMillis() >= retry);
         if (genre == null && !waiting) genre = "Library";
-        return new BookSummary(book.id(), book.title(), book.author(), description, genre, book.adventure().sections().size(), waiting);
+        return new BookSummary(book.id(), book.title(), book.author(), description, genre, book.difficulty(), book.adventure().sections().size(), waiting);
     }
 
     /** Queues one Ollama request per book that still needs a description or genre. Runs one at a time. */
@@ -132,39 +129,35 @@ public class LibraryService {
 
     private void describe(Book book) {
         try {
-            OllamaBookDescriber.Described described = describer.describe(book.title(), book.author(), book.adventure());
-            metas.put(book.id(), new Meta(book.fileSignature(), described.description(),
-                    described.genre() == null ? "Library" : described.genre(), false, 0));
-            log.info("Catalogued library book {}: {}", book.id(), described.genre());
+            OllamaBookDescriber.Described answer = describer.describe(book.title(), book.author(), book.adventure());
+            answer = new OllamaBookDescriber.Described(answer.description(), answer.genre() == null ? "Library" : answer.genre());
+            described.put(book.id(), answer);
+            writeIntoFile(book, answer);
+            log.info("Catalogued library book {}: {}", book.id(), answer.genre());
         } catch (Exception exception) {
             log.warn("Could not catalogue library book {} with Ollama ({}). Is Ollama running and the model pulled?",
                     book.id(), exception.getMessage());
-            metas.put(book.id(), new Meta(book.fileSignature(), null, null, true, System.currentTimeMillis() + RETRY_AFTER_MS));
+            retryAt.put(book.id(), System.currentTimeMillis() + RETRY_AFTER_MS);
         } finally {
             inFlight.remove(book.id());
-            saveCache();
         }
     }
 
-    private void loadCache() {
-        if (!Files.isRegularFile(cacheFile)) return;
+    /** Adds the missing "genre" and "description" at the top of the book file and leaves the rest of the file as it was. */
+    private void writeIntoFile(Book book, OllamaBookDescriber.Described answer) {
         try {
-            CacheFile saved = objectMapper.readValue(Files.readString(cacheFile), CacheFile.class);
-            if (saved == null || saved.books() == null) return;
-            saved.books().forEach((id, meta) -> { if (!meta.failed()) metas.put(id, meta); });
+            String text = Files.readString(book.file());
+            int open = text.indexOf('{');
+            if (open < 0) return;
+            StringBuilder added = new StringBuilder();
+            if (book.fileGenre() == null) added.append("\n  \"genre\": ").append(objectMapper.writeValueAsString(answer.genre())).append(',');
+            if (book.fileDescription() == null) added.append("\n  \"description\": ").append(objectMapper.writeValueAsString(answer.description())).append(',');
+            if (added.isEmpty()) return;
+            Path temporary = book.file().resolveSibling(book.file().getFileName() + ".tmp");
+            Files.writeString(temporary, text.substring(0, open + 1) + added + text.substring(open + 1));
+            Files.move(temporary, book.file(), StandardCopyOption.REPLACE_EXISTING);
         } catch (Exception exception) {
-            log.warn("Ignoring unreadable library cache {}: {}", cacheFile, exception.getMessage());
-        }
-    }
-
-    private synchronized void saveCache() {
-        try {
-            Files.createDirectories(cacheFile.getParent());
-            Map<String, Meta> good = new LinkedHashMap<>();
-            metas.forEach((id, meta) -> { if (!meta.failed()) good.put(id, meta); });
-            Files.writeString(cacheFile, objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(new CacheFile(good)));
-        } catch (Exception exception) {
-            log.warn("Could not save the library cache: {}", exception.getMessage());
+            log.warn("Could not write the description into {}: {}", book.file().getFileName(), exception.getMessage());
         }
     }
 
@@ -186,7 +179,7 @@ public class LibraryService {
             String name = file.getFileName().toString();
             String id = name.substring(0, name.length() - ".json".length());
             try {
-                loaded.put(id, parse(id, file, fileSignature(file)));
+                loaded.put(id, parse(id, file));
             } catch (Exception exception) {
                 log.warn("Skipping library file {}: {}", name, exception.getMessage());
             }
@@ -209,11 +202,7 @@ public class LibraryService {
         }
     }
 
-    private static String fileSignature(Path file) throws IOException {
-        return Files.getLastModifiedTime(file).toMillis() + ":" + Files.size(file);
-    }
-
-    private Book parse(String id, Path file, String fileSignature) throws IOException {
+    private Book parse(String id, Path file) throws IOException {
         BookFile book = objectMapper.readValue(Files.readString(file), BookFile.class);
         if (book == null || blank(book.title())) throw new IllegalArgumentException("missing \"title\"");
         if (book.sections() == null || book.sections().isEmpty()) throw new IllegalArgumentException("no sections");
@@ -263,7 +252,7 @@ public class LibraryService {
         Adventure adventure = new Adventure(book.title(), "Library", sections);
         return new Book(id, book.title(), blank(book.author()) ? null : book.author(),
                 blank(book.description()) ? null : book.description(), blank(book.genre()) ? null : book.genre(),
-                adventure, startId, fileSignature);
+                adventure, startId, BookDifficulty.rate(sections, startId), file);
     }
 
     private static int healthChange(int sectionId, BookConsequence consequence) {

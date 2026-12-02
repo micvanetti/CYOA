@@ -1,4 +1,7 @@
-package com.adventuregame;
+package com.adventuregame.service;
+
+import com.adventuregame.config.AppProperties;
+import com.adventuregame.model.GameCatalog;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,7 +15,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
-import static com.adventuregame.GameModels.Opening;
+import static com.adventuregame.model.GameModels.Opening;
 
 /**
  * Keeps a few ready-made openings per genre so starting a game does not wait for the LLM.

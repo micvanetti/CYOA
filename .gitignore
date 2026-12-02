@@ -9,7 +9,6 @@
 frontend/.angular/
 
 # Spring Boot cache
-backend/library/.cache/
 
 # Node dependencies
 frontend/node_modules/

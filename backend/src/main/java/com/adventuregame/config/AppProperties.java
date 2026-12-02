@@ -1,4 +1,4 @@
-package com.adventuregame;
+package com.adventuregame.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -39,5 +39,6 @@ public record AppProperties(@DefaultValue Cors cors, @DefaultValue OpenAi openai
     public record Game(
             @DefaultValue("2") int openingPoolSize,
             @DefaultValue("false") boolean warmOnStartup,
-            @DefaultValue("2h") Duration sessionTtl) { }
+            @DefaultValue("30m") Duration sessionTtl,
+            @DefaultValue("90d") Duration savedGameTtl) { }
 }
