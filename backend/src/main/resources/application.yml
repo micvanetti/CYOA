@@ -1,0 +1,34 @@
+server:
+  port: 8081
+
+spring:
+  threads:
+    virtual:
+      enabled: true            # request threads are virtual, so long-lived SSE streams are cheap
+  mvc:
+    async:
+      request-timeout: 300000
+
+app:
+  cors:
+    allowed-origins: http://localhost:4201
+  openai:
+    url: https://api.openai.com
+    api-key: ${OPENAI_API_KEY:}
+    opening-model: gpt-6-luna   # quality matters most here
+    wave-model: gpt-6-luna      # try a smaller/faster model and compare story quality
+    connect-timeout: 10s
+    read-timeout: 30s           # each call is small now; a stuck call should fail fast
+    max-retries: 1              # retries on 429, 5xx, timeouts and malformed output
+    max-concurrent-calls: 8     # global cap on simultaneous OpenAI requests
+  game:
+    opening-pool-size: 2        # ready-made openings kept per genre (0 disables the pool)
+    warm-on-startup: false      # true = fill every genre's pool at startup (8 genres x pool size calls)
+    session-ttl: 2h
+  library:
+    directory: library          # drop book .json files here; the list refreshes by itself
+  ollama:
+    enabled: true               # false = skip cataloguing; books then show only what their file defines
+    url: http://localhost:11434
+    model: gemma3:1b
+    timeout: 90s

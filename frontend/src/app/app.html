@@ -1,0 +1,299 @@
+<main class="page">
+  <header class="site-header">
+    <a class="pill" href="#/" (click)="goHome($event)">Adventure Books</a>
+    @if (!game() && !setup()) {
+      <button type="button" class="memory-btn" (click)="saveFile.click()" [disabled]="loading()">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path class="floppy-body" d="M3 3h15l3 3v15H3z"/>
+          <rect class="floppy-shutter" x="7" y="3" width="9" height="6"/>
+          <rect class="floppy-slot" x="12.5" y="4" width="2.5" height="4"/>
+          <rect class="floppy-label" x="6" y="13" width="12" height="8"/>
+          <path class="floppy-lines" d="M8 16h8M8 18.5h8"/>
+        </svg>
+        <span>Insert memory card</span>
+      </button>
+      <input #saveFile type="file" hidden accept=".json,application/json" (change)="loadSavedGame($event)" [disabled]="loading()">
+    }
+  </header>
+
+  @if (!game() && !setup()) {
+    <section class="home" aria-labelledby="home-title">
+      <div class="hero">
+        <hr class="rule">
+        <h1 id="home-title">Your choices.<br>Your fate.</h1>
+        <hr class="rule">
+        <p class="warning"><span>Beware! Danger lurks on every page.</span></p>
+      </div>
+
+      <div class="band tan">
+        <div class="band-inner">
+          @if (loading()) {
+            <div class="loading" role="status">
+              <p>
+                @if (selectedGenre() === 'saved') { Opening your saved adventure… }
+                @else if (selectedGenre() === 'library') { Opening the book… }
+                @else if (selectedGenre() === 'resume') { Returning to your adventure… }
+                @else { Turning to the first page of your {{ genreLabel(selectedGenre()) }} adventure… }
+              </p>
+              <div class="progress indeterminate" aria-hidden="true"><div class="bar"></div></div>
+            </div>
+          } @else {
+            <h2 class="band-title">Choose your quest</h2>
+            <div class="cards">
+              @for (genre of genres; track genre.name; let i = $index) {
+                <button type="button" class="opt card" [attr.data-tone]="i % 4"
+                        (mouseenter)="warmGenre(genre.name)" (focus)="warmGenre(genre.name)"
+                        (touchstart)="warmGenre(genre.name)"
+                        (mouseleave)="cancelWarm()" (blur)="cancelWarm()"
+                        (click)="startAdventure(genre.name)">
+                  <strong class="card-title">{{ genre.label }}</strong>
+                  <span class="card-text">{{ genre.description }}</span>
+                  <span class="card-cta" aria-hidden="true">Begin →</span>
+                </button>
+              }
+            </div>
+            <p class="hint">Tip: click a card, use ↑ ↓ and Enter, or press 1–8.</p>
+          }
+        </div>
+      </div>
+
+      <div class="band library" aria-labelledby="library-title">
+        <div class="band-inner">
+          <h2 id="library-title" class="band-title">Library</h2>
+          @if (books().length) {
+            <div class="toolbar">
+              <input #search type="search" class="search" placeholder="Search title, author or description"
+                     aria-label="Search the library" [value]="searchText()" (input)="searchText.set(search.value)">
+              <select #genreSelect class="genre-select" aria-label="Filter by genre"
+                      (change)="setGenreFilter(genreSelect.value)">
+                <option value="" [selected]="!genreFilter()">All genres</option>
+                @for (genre of bookGenres(); track genre) {
+                  <option [value]="genre" [selected]="genre === genreFilter()">{{ genreLabel(genre) }}</option>
+                }
+              </select>
+            </div>
+            @if (visibleBooks().length) {
+              <div class="shelf">
+                @for (book of visibleBooks(); track book.id) {
+                  <button type="button" class="opt book" (click)="startBook(book)" [disabled]="loading()">
+                    <span class="book-genre" [class.waiting]="!book.genre">{{ book.genre ? genreLabel(book.genre) : 'Cataloguing…' }}</span>
+                    <strong class="book-title">{{ book.title }}</strong>
+                    @if (book.author) { <span class="book-author">by {{ book.author }}</span> }
+                    @if (book.description) { <span class="book-text">{{ book.description }}</span> }
+                    @else if (book.pending) { <span class="book-text waiting">Writing a description…</span> }
+                    <span class="book-cta" aria-hidden="true">Read →</span>
+                  </button>
+                }
+              </div>
+            } @else {
+              <p class="dim empty">No books match your search.</p>
+            }
+          } @else if (libraryLoaded()) {
+            <p class="dim empty">The shelves are empty for now.</p>
+          }
+        </div>
+      </div>
+
+      @if (error()) {
+        <div class="content narrow">
+          <div class="msgbox" role="alert">
+            <span class="badge">Error</span>
+            <p>{{ error() }}</p>
+            <button type="button" class="cta" (click)="dismissError()">OK</button>
+          </div>
+        </div>
+      }
+    </section>
+  } @else if (setup()) {
+    <section class="game" aria-labelledby="setup-title">
+      <div class="title-band">
+        <h1 id="setup-title">{{ genreLabel(setup()!.genre) }}</h1>
+      </div>
+
+      <div class="content narrow">
+        <nav class="actions" aria-label="Game actions">
+          <button type="button" class="link" (click)="backToLibrary()">Back to library</button>
+        </nav>
+
+        @if (error()) {
+          <div class="msgbox" role="alert">
+            <span class="badge">Error</span>
+            <p>{{ error() }}</p>
+            <button type="button" class="cta" (click)="dismissError()">OK</button>
+          </div>
+        }
+
+        <section class="choice-block">
+          <h2>Choose your fate</h2>
+          <p class="dim">How dangerous should this adventure be?</p>
+          <div class="menu">
+            @for (difficulty of difficulties; track difficulty.name; let i = $index) {
+              <button type="button" class="opt tile" [attr.data-level]="difficulty.name"
+                      [class.picked]="chosenDifficulty() === difficulty.name"
+                      (click)="chooseDifficulty(difficulty.name)" [disabled]="chosenDifficulty() !== null">
+                <span class="num">{{ i + 1 }}</span>
+                <span class="label">
+                  <strong class="level-name">{{ difficulty.name }}</strong>
+                  <span class="desc">{{ difficulty.description }}</span>
+                </span>
+              </button>
+            }
+          </div>
+          @if (chosenDifficulty()) {
+            <p class="dim" role="status">Turning to the first page…</p>
+            <div class="progress indeterminate" aria-hidden="true"><div class="bar"></div></div>
+          }
+          <p class="hint">Tip: press a number key or click.</p>
+        </section>
+      </div>
+    </section>
+  } @else {
+    <section class="game" aria-labelledby="game-title">
+      <div class="title-band">
+        <h1 id="game-title">{{ game()!.adventure.title }}</h1>
+      </div>
+
+      <div class="content narrow">
+        <nav class="actions" aria-label="Game actions">
+          <button type="button" class="link" (click)="backToLibrary()">Back to library</button>
+          <button type="button" class="memory-btn" (click)="saveProgress()"
+                  [disabled]="saving() || !game()!.storyReady || !game()!.difficulty">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path class="floppy-body" d="M3 3h15l3 3v15H3z"/>
+              <rect class="floppy-shutter" x="7" y="3" width="9" height="6"/>
+              <rect class="floppy-slot" x="12.5" y="4" width="2.5" height="4"/>
+              <rect class="floppy-label" x="6" y="13" width="12" height="8"/>
+              <path class="floppy-lines" d="M8 16h8M8 18.5h8"/>
+            </svg>
+            <span>{{ saving() ? 'Saving…' : 'Save progress' }}</span>
+          </button>
+        </nav>
+
+        <div class="meta">
+          <div class="tags">
+            <span class="tag">{{ genreLabel(game()!.adventure.genre) }}</span>
+            @if (game()!.difficulty && !game()!.library) { <span class="tag dark">{{ game()!.difficulty }}</span> }
+          </div>
+          <div class="hp" aria-label="Current health">
+            <span class="hp-label">Hit points</span>
+            <span class="pips" aria-hidden="true">
+              @for (point of healthPoints; track point) {
+                <span class="pip" [class.empty]="point > game()!.health"></span>
+              }
+            </span>
+            <strong>{{ game()!.health }}/10</strong>
+          </div>
+        </div>
+
+        @if (error()) {
+          <div class="msgbox" role="alert">
+            <span class="badge">Error</span>
+            <p>{{ error() }}</p>
+            <button type="button" class="cta" (click)="dismissError()">OK</button>
+          </div>
+        }
+
+        @if (game()!.dead) {
+          <section class="ending dead">
+            <hr class="rule">
+            <p class="ending-mark" aria-hidden="true">&#9760;&#65038;</p>
+            <h2>Your adventure is over</h2>
+            <hr class="rule">
+            @if (game()!.lastConsequence) { <p class="story-text">{{ game()!.lastConsequence }}</p> }
+            <p class="dim">You died. Your choices brought you to the end of this path.</p>
+            <button type="button" class="cta" (click)="backToLibrary()">Back to library</button>
+          </section>
+        } @else if (game()!.finished) {
+          <section class="ending" [class.win]="game()!.victory">
+            <hr class="rule">
+            <p class="ending-mark" aria-hidden="true">&#9876;&#65038;</p>
+            <h2>{{ game()!.victory ? 'Victory!' : 'The End' }}</h2>
+            <hr class="rule">
+            @if (section(); as endSection) { <p class="story-text">{{ endSection.text }}</p> }
+            <button type="button" class="cta" (click)="backToLibrary()">Back to library</button>
+          </section>
+        } @else if (section(); as currentSection) {
+          <article class="story">
+            @if (game()!.lastConsequence) {
+              <div class="note" [class.damage]="(game()!.lastHealthChange ?? 0) < 0">
+                <span>{{ game()!.lastConsequence }}</span>
+                @if (game()!.lastHealthChange !== 0) {
+                  <strong>{{ game()!.lastHealthChange! > 0 ? '+' : '' }}{{ game()!.lastHealthChange }} health</strong>
+                }
+              </div>
+            }
+
+            <div class="page-card">
+              <h2 class="scene-badge">Section {{ currentSection.id }}</h2>
+              <p class="story-text" [class.dropcap]="currentSection.type === 'BEGIN'">{{ currentSection.text }}</p>
+            </div>
+
+            <div class="branch" aria-hidden="true"></div>
+
+            @if (!game()!.difficulty) {
+              <section class="choice-block">
+                <h2>Choose your fate</h2>
+                <div class="menu">
+                  @for (difficulty of difficulties; track difficulty.name; let i = $index) {
+                    <button type="button" class="opt tile" [attr.data-level]="difficulty.name"
+                            (click)="chooseDifficulty(difficulty.name)" [disabled]="loading()">
+                      <span class="num">{{ i + 1 }}</span>
+                      <span class="label">
+                        <strong class="level-name">{{ difficulty.name }}</strong>
+                        <span class="desc">{{ difficulty.description }}</span>
+                      </span>
+                    </button>
+                  }
+                </div>
+              </section>
+            } @else {
+              <section class="choice-block">
+                <h2>What do you do?</h2>
+                @if (game()!.storyGenerating) {
+                  <p class="dim" role="status">The next pages are still being written while you read…</p>
+                }
+                <div class="menu choices">
+                  @for (choice of currentSection.options ?? []; track $index; let i = $index) {
+                    <button type="button" class="opt tile" (click)="choose($index)"
+                            [disabled]="loading() || !isReady(choice)">
+                      <span class="num">{{ i + 1 }}</span>
+                      <span class="label">
+                        <strong>{{ choice.description }}</strong>
+                        @if (!isReady(choice)) { <span class="desc">The path ahead is still being written…</span> }
+                      </span>
+                    </button>
+                  }
+                </div>
+                @if (loading()) { <p class="dim" role="status">Turning the page…</p> }
+                <p class="hint">Tip: press a number key, use ↑ ↓ and Enter, or click.</p>
+              </section>
+            }
+
+            @if (game()!.storyError) {
+              <div class="msgbox" role="alert">
+                <span class="badge">Error</span>
+                <p>{{ game()!.storyError }}</p>
+                <button type="button" class="cta" (click)="retryStoryGeneration()">Try again</button>
+              </div>
+            }
+          </article>
+        }
+
+        <footer class="status-foot" role="status">
+          @if (game()!.storyGenerating) {
+            <span>Writing the story… {{ sectionsWritten() }} of {{ totalSections }} scenes</span>
+            <div class="progress" aria-hidden="true"><div class="bar" [style.width.%]="progress()"></div></div>
+          } @else if (game()!.storyError) {
+            <span>The story could not be finished</span>
+          } @else {
+            <span>The whole story is ready</span>
+          }
+        </footer>
+      </div>
+    </section>
+  }
+
+  <footer class="site-footer">
+    <p>Every story is written for you as you play.</p>
+  </footer>
+</main>

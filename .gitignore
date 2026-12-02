@@ -1,0 +1,28 @@
+# Environment variables / secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+
+# Angular cache
+frontend/.angular/
+
+# Spring Boot cache
+backend/library/.cache/
+
+# Node dependencies
+frontend/node_modules/
+
+# Angular build output
+frontend/dist/
+
+# Java / Maven
+backend/target/
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db

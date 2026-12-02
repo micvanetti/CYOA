@@ -1,0 +1,4 @@
+* { box-sizing: border-box; }
+html, body { min-height: 100%; margin: 0; }
+body { color: #242323; background: #f3efe8; font-family: Georgia, "Times New Roman", serif; }
+button { font: inherit; }
