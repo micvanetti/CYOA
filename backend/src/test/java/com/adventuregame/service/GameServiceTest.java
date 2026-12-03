@@ -35,14 +35,13 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class GameServiceTest {
-    @Mock OpeningPool openings;
     @Mock OpenAiStoryGenerator generator;
     @Mock GameStore store;
     private GameService service;
 
     @BeforeEach
     void setUp() {
-        service = new GameService(openings, generator, TestData.props("library"), store);
+        service = new GameService(generator, TestData.props("library"), store);
     }
 
     @AfterEach
@@ -54,7 +53,7 @@ class GameServiceTest {
     }
 
     private GameState startAiGame() {
-        when(openings.take("Horror")).thenReturn(TestData.opening());
+        when(generator.generateOpening("Horror")).thenReturn(TestData.opening());
         return service.start("Horror");
     }
 

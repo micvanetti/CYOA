@@ -1,7 +1,7 @@
 server:
   port: 8081
   compression:
-    enabled: true             # JSON responses shrink to about a quarter; event streams are not compressed
+    enabled: true             # JSON responses shrink to about a quarter
 
   # Behind a load balancer (AWS ALB, nginx) set FORWARD_HEADERS_STRATEGY=framework so the rate limit sees the player's
   # address and not the balancer's. Leave it as "none" when the backend is reached directly, or the header can be faked.
@@ -21,17 +21,14 @@ management:
 spring:
   threads:
     virtual:
-      enabled: true            # request threads are virtual, so long-lived SSE streams are cheap
-  mvc:
-    async:
-      request-timeout: 300000
+      enabled: true            # request threads are virtual, so a request waiting on the AI provider is cheap
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/adventure}
     username: ${DB_USER:adventure}
     password: ${DB_PASSWORD:adventure}   # local default; set DB_PASSWORD in production
-  sql:
-    init:
-      mode: always             # runs schema.sql at start (CREATE TABLE IF NOT EXISTS, safe to repeat)
+  flyway:
+    baseline-on-migrate: true  # a database created by the old schema.sql is adopted as it is ...
+    baseline-version: 0        # ... and V1, which only creates what is missing, still runs on it
 
 app:
   openai:
@@ -44,8 +41,6 @@ app:
     max-retries: 1              # retries on 429, 5xx, timeouts and malformed output
     max-concurrent-calls: 8     # global cap on simultaneous OpenAI requests
   game:
-    opening-pool-size: 2        # ready-made openings kept per genre (0 disables the pool)
-    warm-on-startup: false      # true = fill every genre's pool at startup (8 genres x pool size calls)
     session-ttl: 30m          # idle time after which a game is removed; reloading the page does not end it
     saved-game-ttl: 90d       # a resume code stops working after this long without being used
   rate-limit:
@@ -53,11 +48,5 @@ app:
     per-client: 20              # per client address and window (a normal game uses 2)
     global: 300                 # per window for everybody together, a ceiling on the OpenAI bill
     window: 1h
-  usage:
-    admin-token: ${ADMIN_TOKEN:}   # empty = GET /api/admin/usage is off; otherwise send it as the X-Admin-Token header
-    # Prices in US dollars per 1 million tokens, copied from your OpenAI pricing page. Without a price the report shows tokens only.
-    # A model name that contains a dot needs brackets: "[gpt-4.1]".
-    # prices:
-    #   gpt-6-luna: { input-per-million: 0.00, output-per-million: 0.00 }
   library:
-    directory: library          # drop book .json files here; the list refreshes by itself
+    directory: library          # book .json files; they are read once, when the backend starts

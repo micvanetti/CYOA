@@ -11,19 +11,15 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -37,7 +33,6 @@ public class GameService {
     private static final Logger log = LoggerFactory.getLogger(GameService.class);
     private static final int MAX_SESSIONS = 50;
 
-    private final OpeningPool openings;
     private final OpenAiStoryGenerator generator;
     private final GameStore store;
     private final Duration sessionTtl;
@@ -46,8 +41,7 @@ public class GameService {
     private final ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
     private final ScheduledExecutorService janitor = Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().name("game-janitor").factory());
 
-    public GameService(OpeningPool openings, OpenAiStoryGenerator generator, AppProperties props, GameStore store) {
-        this.openings = openings;
+    public GameService(OpenAiStoryGenerator generator, AppProperties props, GameStore store) {
         this.generator = generator;
         this.store = store;
         this.sessionTtl = props.game().sessionTtl();
@@ -65,16 +59,17 @@ public class GameService {
     // ---------------------------------------------------------------- starting a game
 
     /**
-     * Takes a pooled opening. The rest of the story is written once the player has chosen a difficulty,
+     * Writes the opening. The rest of the story is written once the player has chosen a difficulty,
      * so it can be as dangerous as that level asks while the player reads the first page.
      */
     public GameState start(String genre) {
         requireCapacity();
-        Opening opening = openings.take(genre);
+        Opening opening = generator.generateOpening(genre);
         if (opening.adventure().sections() == null || opening.adventure().sections().isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "OpenAI returned no opening scene.");
         }
-        Session session = new Session(UUID.randomUUID().toString(), opening);
+        Session session = new Session(UUID.randomUUID().toString(),
+                newGame(opening.adventure(), opening, null, false, StoryPlan.OPENING_ID));
         sessions.put(session.id, session);
         persist(session);
         return get(session.id);
@@ -84,8 +79,7 @@ public class GameService {
     public GameState startBook(Adventure adventure, int startId) {
         requireCapacity();
         // Library books have no difficulty choice: they are played exactly as written ("Medium" = values unchanged).
-        Session session = new Session(UUID.randomUUID().toString(), adventure, startId, "Medium");
-        session.library = true;
+        Session session = new Session(UUID.randomUUID().toString(), newGame(adventure, null, "Medium", true, startId));
         sessions.put(session.id, session);
         persist(session);
         synchronized (session) { return session.view(); }
@@ -105,7 +99,6 @@ public class GameService {
             session.revision++;
         }
         if (writeStory) spawnWaves(session, StoryPlan.WAVES);
-        publish(session);
         persist(session);
         return get(id);
     }
@@ -137,7 +130,6 @@ public class GameService {
             session.revision++;
         }
         spawnWaves(session, waves);
-        publish(session);
         persist(session);
         return get(id);
     }
@@ -158,7 +150,6 @@ public class GameService {
                 for (Section section : written) session.sections.put(section.id(), section);
                 session.revision++;
             }
-            publish(session);
             persist(session);
         } catch (Exception exception) {
             log.warn("Generating sections {} failed for game {}: {}", ids, session.id, exception.getMessage());
@@ -175,44 +166,7 @@ public class GameService {
             session.storyError = complete ? null : "The rest of the story could not be generated. Try again.";
             session.revision++;
         }
-        publish(session);
         persist(session);
-    }
-
-    // ---------------------------------------------------------------- live updates (server-sent events)
-
-    public SseEmitter subscribe(String id) {
-        Session session = getSession(id);
-        SseEmitter emitter = new SseEmitter(5 * 60_000L);
-        Runnable cleanup = () -> session.emitters.remove(emitter);
-        emitter.onCompletion(cleanup);
-        emitter.onTimeout(cleanup);
-        emitter.onError(error -> cleanup.run());
-        session.emitters.add(emitter);
-        publish(session);                                                   // send the current state right away
-        return emitter;
-    }
-
-    /** Sends the current state to every open stream. Closes the streams once generation has finished. */
-    private void publish(Session session) {
-        if (session.emitters.isEmpty()) return;
-        synchronized (session.sendLock) {                                   // one sender at a time keeps events in revision order
-            GameState state;
-            synchronized (session) { state = session.view(); }
-            boolean done = !state.storyGenerating();
-            for (SseEmitter emitter : session.emitters) {
-                try {
-                    emitter.send(SseEmitter.event().name("state").data(state, MediaType.APPLICATION_JSON));
-                    if (done) {
-                        emitter.send(SseEmitter.event().name("done").data("done"));
-                        emitter.complete();
-                        session.emitters.remove(emitter);
-                    }
-                } catch (IOException | IllegalStateException exception) {
-                    session.emitters.remove(emitter);
-                }
-            }
-        }
     }
 
     // ---------------------------------------------------------------- playing
@@ -323,8 +277,7 @@ public class GameService {
     // ---------------------------------------------------------------- session housekeeping
 
     public void stop(String id) {
-        Session session = sessions.remove(id);
-        if (session != null) session.emitters.forEach(SseEmitter::complete);
+        sessions.remove(id);
         store.deleteGame(id);                       // at once, so a reload cannot bring the game back from its autosave
     }
 
@@ -359,18 +312,13 @@ public class GameService {
 
     private void evictExpired() {
         long cutoff = System.currentTimeMillis() - sessionTtl.toMillis();
-        sessions.values().removeIf(session -> {
-            if (session.lastAccess >= cutoff) return false;
-            session.emitters.forEach(SseEmitter::complete);
-            return true;
-        });
+        sessions.values().removeIf(session -> session.lastAccess < cutoff);
     }
 
     private Session getSession(String id) {
         Session session = sessions.get(id);
         if (session != null && session.lastAccess < System.currentTimeMillis() - sessionTtl.toMillis()) {
             sessions.remove(id);                                            // expired but not swept yet
-            session.emitters.forEach(SseEmitter::complete);
             session = null;
         }
         if (session == null) session = recover(id);
@@ -379,59 +327,40 @@ public class GameService {
         return session;
     }
 
+    /** The starting position of a new game: full health, nothing played yet. A library book has its whole story and is ready. */
+    private static Snapshot newGame(Adventure adventure, Opening opening, String difficulty, boolean library, int startId) {
+        return new Snapshot(null, adventure, opening, difficulty, library, startId, 10, false, false, false, null, null,
+                library, false, null, 0);
+    }
+
     // ---------------------------------------------------------------- session state
 
     /** All mutable fields are guarded by synchronized (session). */
     private static final class Session {
         private final String id;
-        private final Opening opening;                       // null for restored games (nothing left to generate)
+        private final Opening opening;                       // null for library books (nothing left to generate)
         private final String title;
         private final String genre;
         private final TreeMap<Integer, Section> sections = new TreeMap<>();
-        private final List<SseEmitter> emitters = new CopyOnWriteArrayList<>();
-        private final Object sendLock = new Object();
         private volatile long lastAccess = System.currentTimeMillis();
         private String difficulty;                           // null until the player chooses (never null for library books)
-        private boolean library;                             // a ready-made book: no difficulty choice
+        private final boolean library;                       // a ready-made book: no difficulty choice
         private boolean storyReady;
         private boolean storyGenerating;
         private String storyError;
         private int revision;
         private int currentSectionId;
-        private int health = 10;
+        private int health;
         private boolean finished;
         private boolean victory;
         private boolean dead;
         private String lastConsequence;
         private Integer lastHealthChange;
 
-        /** A new game: only the opening exists, the rest is generated. */
-        private Session(String id, Opening opening) {
-            this.id = id;
-            this.opening = opening;
-            this.title = opening.adventure().title();
-            this.genre = opening.adventure().genre();
-            for (Section section : opening.adventure().sections()) {
-                if (section != null) sections.put(section.id(), section);
-            }
-            this.currentSectionId = StoryPlan.OPENING_ID;
-        }
-
-        /** A restored game: the whole story is already in the save file. */
-        private Session(String id, Adventure adventure, int currentSectionId, String difficulty) {
-            this.id = id;
-            this.opening = null;
-            this.title = adventure.title();
-            this.genre = adventure.genre();
-            for (Section section : adventure.sections()) {
-                if (section != null) sections.put(section.id(), section);
-            }
-            this.currentSectionId = currentSectionId;
-            this.difficulty = difficulty;
-            this.storyReady = true;
-        }
-
-        /** A game brought back from its autosave. Generation that was running when the backend stopped is lost, so say so. */
+        /**
+         * Every game is built from a snapshot: a new one (see newGame), one stored behind a resume code, or one brought back
+         * from its autosave. Generation that was running when the backend stopped is lost, so say so.
+         */
         private Session(String id, Snapshot snapshot) {
             this.id = id;
             this.opening = snapshot.opening();

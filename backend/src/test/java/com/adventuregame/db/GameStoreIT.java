@@ -1,14 +1,13 @@
 package com.adventuregame.db;
 
 import com.adventuregame.TestData;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -20,7 +19,7 @@ import static com.adventuregame.model.GameModels.Snapshot;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** GameStore against a real Postgres (Docker is needed). It uses the same schema.sql as the app. */
+/** GameStore against a real Postgres (Docker is needed). It builds its tables with the same Flyway migrations as the app. */
 @Testcontainers
 class GameStoreIT {
     @Container
@@ -32,7 +31,7 @@ class GameStoreIT {
     @BeforeAll
     static void createSchema() {
         DriverManagerDataSource dataSource = new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
-        new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(dataSource);
+        Flyway.configure().dataSource(dataSource).load().migrate();
         db = JdbcClient.create(dataSource);
     }
 

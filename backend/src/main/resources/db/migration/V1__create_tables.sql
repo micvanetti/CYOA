@@ -1,4 +1,6 @@
--- Runs at every start (spring.sql.init.mode=always), so every statement must be safe to repeat.
+-- Version 1 of the database. Flyway runs each V<number>__*.sql file once, in order, and remembers it.
+-- Never edit a migration that has been released: add V2__what_changed.sql instead.
+-- Every statement here is safe to repeat, because a database created before Flyway already has these tables.
 
 CREATE TABLE IF NOT EXISTS games (
     id         text PRIMARY KEY,

@@ -20,10 +20,9 @@ public final class TestData {
         return new AppProperties(
                 new AppProperties.OpenAi("https://api.openai.com", "test-key", "m", "m",
                         Duration.ofSeconds(1), Duration.ofSeconds(1), 0, 1),
-                new AppProperties.Game(0, false, Duration.ofMinutes(30), Duration.ofDays(90)),
+                new AppProperties.Game(Duration.ofMinutes(30), Duration.ofDays(90)),
                 new AppProperties.Library(libraryDirectory),
-                new AppProperties.RateLimit(true, 20, 300, Duration.ofHours(1)),
-                new AppProperties.Usage("", null));
+                new AppProperties.RateLimit(true, 20, 300, Duration.ofHours(1)));
     }
 
     public static Choice choice(String text, int healthChange, int gotoId) {

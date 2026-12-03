@@ -23,7 +23,6 @@ export class GameApi {
     return this.http.post<GameState>(this.baseUrl, { genre });
   }
 
-  /** Hint that the player is about to pick this genre. Creates no game; the server just prepares an opening. */
   chooseDifficulty(gameId: string, difficulty: Difficulty): Observable<GameState> {
     return this.http.post<GameState>(`${this.baseUrl}/${gameId}/difficulty`, { difficulty });
   }
@@ -50,20 +49,5 @@ export class GameApi {
 
   stop(gameId: string): Observable<void> {
     return this.http.delete<void>(`${this.baseUrl}/${gameId}`);
-  }
-
-  /**
-   * Live story-generation updates (server-sent events). Emits a GameState on every change
-   * and completes when the server sends "done". Errors if the connection is lost.
-   */
-  events(gameId: string): Observable<GameState> {
-    return new Observable<GameState>(subscriber => {
-      const source = new EventSource(`${this.baseUrl}/${gameId}/events`);
-      source.addEventListener('state', (event: Event) =>
-        subscriber.next(JSON.parse((event as MessageEvent).data) as GameState));
-      source.addEventListener('done', () => subscriber.complete());
-      source.onerror = () => subscriber.error(new Error('Event stream lost'));
-      return () => source.close();
-    });
   }
 }

@@ -1,7 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
-import { Subscription, catchError, switchMap, takeWhile, timer } from 'rxjs';
+import { Subscription, switchMap, takeWhile, timer } from 'rxjs';
 import { GameApi } from './game-api';
 import { BookSummary, Choice, Difficulty, GameState } from './game.model';
 
@@ -196,15 +196,14 @@ export class App implements OnInit, OnDestroy {
     });
   }
 
-  // ------------------------------------------------------------ live updates
+  // ------------------------------------------------------------ story progress
 
-  /** Listens for server-sent updates; falls back to polling if the stream is not available. */
+  /** Checks the game every 1.5 seconds while its story is being written. */
   private followStory(gameId: string): void {
     this.streamSub?.unsubscribe();
-    this.streamSub = this.api.events(gameId).pipe(
-      catchError(() => timer(0, 1500).pipe(
-        switchMap(() => this.api.get(gameId)),
-        takeWhile(state => state.storyGenerating && !state.storyError, true)))
+    this.streamSub = timer(0, 1500).pipe(
+      switchMap(() => this.api.get(gameId)),
+      takeWhile(state => state.storyGenerating && !state.storyError, true)
     ).subscribe({
       next: state => { if (this.game()?.gameId === gameId) this.applyState(state); },
       error: error => {

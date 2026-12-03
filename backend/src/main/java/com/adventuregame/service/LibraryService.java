@@ -26,7 +26,7 @@ import static com.adventuregame.model.GameModels.*;
  * Reads ready-made books (one .json file each) from a folder on the server.
  * A book's genre and description come from its file.
  * There is no upload endpoint: whoever can write to the folder is the admin.
- * The folder is re-read whenever a file is added, changed or removed, so no restart is needed.
+ * Books are read once, when the backend starts.
  */
 @Service
 public class LibraryService {
@@ -54,8 +54,7 @@ public class LibraryService {
 
     private final ObjectMapper objectMapper;
     private final Path directory;
-    private String signature = null;
-    private Map<String, Book> books = Map.of();
+    private final Map<String, Book> books;
 
     public LibraryService(AppProperties props, ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
@@ -66,16 +65,17 @@ public class LibraryService {
             log.warn("Could not create the library folder {}: {}", directory, exception.getMessage());
         }
         log.info("Library folder: {}", directory);
+        this.books = load();
     }
 
     public List<BookSummary> list() {
-        return refresh().values().stream().map(book -> new BookSummary(book.id(), book.title(), book.author(),
+        return books.values().stream().map(book -> new BookSummary(book.id(), book.title(), book.author(),
                 book.description(), book.genre(), book.difficulty(), book.adventure().sections().size())).toList();
     }
 
     /** The adventure and its first section id, or null when there is no such book. */
     public Started open(String id) {
-        Book book = refresh().get(id);
+        Book book = books.get(id);
         if (book == null) return null;
         Adventure adventure = book.adventure();
         return new Started(new Adventure(adventure.title(), book.genre(), adventure.sections()), book.startId());
@@ -85,17 +85,8 @@ public class LibraryService {
 
     // ---------------------------------------------------------------- loading
 
-    private synchronized Map<String, Book> refresh() {
+    private Map<String, Book> load() {
         List<Path> files = jsonFiles();
-        StringBuilder current = new StringBuilder();
-        for (Path file : files) {
-            try {
-                current.append(file.getFileName()).append(':').append(Files.getLastModifiedTime(file).toMillis())
-                        .append(':').append(Files.size(file)).append(';');
-            } catch (IOException ignored) { }
-        }
-        if (current.toString().equals(signature)) return books;
-
         Map<String, Book> loaded = new LinkedHashMap<>();
         for (Path file : files) {
             String name = file.getFileName().toString();
@@ -106,10 +97,8 @@ public class LibraryService {
                 log.warn("Skipping library file {}: {}", name, exception.getMessage());
             }
         }
-        signature = current.toString();
-        books = loaded;
         log.info("Library loaded: {} book(s) from {} file(s)", loaded.size(), files.size());
-        return books;
+        return loaded;
     }
 
     private List<Path> jsonFiles() {

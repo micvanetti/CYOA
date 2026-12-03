@@ -5,7 +5,6 @@ import com.adventuregame.db.GameStore;
 import com.adventuregame.model.GameModels.Snapshot;
 import com.adventuregame.service.GameService;
 import com.adventuregame.service.OpenAiStoryGenerator;
-import com.adventuregame.service.OpeningPool;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,7 +43,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Testcontainers
 @SpringBootTest(properties = {
         "app.library.directory=src/test/resources/test-library",
-        "app.game.opening-pool-size=0",
         "app.rate-limit.enabled=false"})
 @AutoConfigureMockMvc
 class AdventureApiIT {
@@ -54,7 +52,6 @@ class AdventureApiIT {
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
-    @Autowired OpeningPool openingPool;
     @Autowired AppProperties props;
     @Autowired GameStore store;
     @MockitoBean OpenAiStoryGenerator generator;
@@ -231,7 +228,7 @@ class AdventureApiIT {
         awaitAutosave(id, 2);
 
         // a new service stands in for the restarted process: it has no games in memory, only the database
-        GameService restarted = new GameService(openingPool, generator, props, store);
+        GameService restarted = new GameService(generator, props, store);
 
         var state = restarted.get(id);
         assertThat(state.currentSectionId()).isEqualTo(2);

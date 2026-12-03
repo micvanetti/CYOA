@@ -13,7 +13,7 @@ import java.time.ZoneOffset;
 import static com.adventuregame.model.GameModels.Snapshot;
 
 /**
- * Postgres storage, in two tables (see schema.sql):
+ * Postgres storage, in two tables (see db/migration):
  *  - games: an autosave of every live game, so a restarted backend can carry on where it left off.
  *  - saves: games the player stored behind a resume code. Only a hash of the code is kept.
  * Plain SQL through JdbcClient. Autosave never throws: a database problem must not stop the game.

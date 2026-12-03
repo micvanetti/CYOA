@@ -2,7 +2,6 @@ package com.adventuregame.service;
 
 import com.adventuregame.TestData;
 import com.adventuregame.service.LibraryService.BookSummary;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.ObjectMapper;
@@ -40,11 +39,10 @@ class LibraryServiceTest {
 
     @TempDir Path folder;
     private final ObjectMapper json = JsonMapper.builder().build();
-    private LibraryService library;
 
-    @BeforeEach
-    void setUp() {
-        library = new LibraryService(TestData.props(folder.toString()), json);
+    /** Books are read when the service is created, so a test writes its files first. */
+    private LibraryService library() {
+        return new LibraryService(TestData.props(folder.toString()), json);
     }
 
     private Path write(String name, String content) throws Exception {
@@ -55,7 +53,7 @@ class LibraryServiceTest {
     void listsAValidBookWithTheDetailsFromItsFile() throws Exception {
         write("good-book.json", GOOD_BOOK);
 
-        BookSummary book = library.list().getFirst();
+        BookSummary book = library().list().getFirst();
 
         assertThat(book.id()).isEqualTo("good-book");
         assertThat(book.title()).isEqualTo("Good Book");
@@ -80,21 +78,21 @@ class LibraryServiceTest {
         write("not-json.json", "this is not json");
         write("notes.txt", GOOD_BOOK);
 
-        assertThat(library.list()).extracting(BookSummary::id).containsExactly("good-book");
+        assertThat(library().list()).extracting(BookSummary::id).containsExactly("good-book");
     }
 
     @Test
     void aBookWithoutAGenreIsListedUnderLibrary() throws Exception {
         write("plain.json", GOOD_BOOK.replace("\"genre\": \"Fantasy\",", ""));
 
-        assertThat(library.list().getFirst().genre()).isEqualTo("Library");
+        assertThat(library().list().getFirst().genre()).isEqualTo("Library");
     }
 
     @Test
     void opensABookAtItsBeginSection() throws Exception {
         write("good-book.json", GOOD_BOOK);
 
-        LibraryService.Started started = library.open("good-book");
+        LibraryService.Started started = library().open("good-book");
 
         assertThat(started.startId()).isEqualTo(1);
         assertThat(started.adventure().title()).isEqualTo("Good Book");
