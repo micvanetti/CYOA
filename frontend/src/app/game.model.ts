@@ -28,8 +28,6 @@ export interface BookSummary {
   /** Easy to Very Hard, worked out from the story graph by the backend */
   difficulty: string;
   sections: number;
-  /** true while the local model is still writing the description and genre */
-  pending: boolean;
 }
 
 export type Difficulty = 'Easy' | 'Medium' | 'Hard' | 'Very Hard';
@@ -53,3 +51,4 @@ export interface GameState {
   /** A ready-made book: no difficulty choice, so no difficulty tag either. */
   library: boolean;
 }
+

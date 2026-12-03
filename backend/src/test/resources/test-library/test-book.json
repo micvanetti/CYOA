@@ -1,0 +1,24 @@
+{
+  "title": "The Tiny Test Book",
+  "author": "Test Author",
+  "genre": "Adventure",
+  "description": "A very small book used by the integration tests.",
+  "sections": [
+    { "id": 1, "text": "You stand at a fork.", "type": "BEGIN",
+      "options": [
+        { "description": "Take the bridge", "gotoId": 2 },
+        { "description": "Swim the river", "gotoId": 3,
+          "consequence": { "type": "LOSE_HEALTH", "value": "3", "text": "You swallow water." } }
+      ] },
+    { "id": 2, "text": "The bridge is old.", "type": "NODE",
+      "options": [
+        { "description": "Cross carefully", "gotoId": 4 },
+        { "description": "Run", "gotoId": 5,
+          "consequence": { "type": "LOSE_HEALTH", "value": "2", "text": "A plank snaps." } }
+      ] },
+    { "id": 3, "text": "You are in the river.", "type": "NODE",
+      "options": [ { "description": "Climb out", "gotoId": 4 } ] },
+    { "id": 4, "text": "You reach the castle.", "type": "END" },
+    { "id": 5, "text": "You fall.", "type": "END", "outcome": "ENDING" }
+  ]
+}

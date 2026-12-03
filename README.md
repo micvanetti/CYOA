@@ -2,7 +2,7 @@
 
 A standalone Angular and Spring Boot game. Choose one of eight genres, then one of four difficulty levels; the backend asks the OpenAI API to write a branching story. The difficulty screen appears straight away while the opening page is prepared, and the rest of the story is written in the background while you read. Health starts at 10; reaching zero ends the game.
 
-Games live in server memory only and are removed after 30 idle minutes (`app.game.session-ttl`); reloading the page keeps your game. Save progress downloads a JSON save file and "Insert memory card" restores one.
+Live games are kept in server memory and autosaved to Postgres; they are removed after 30 idle minutes (`app.game.session-ttl`) and reloading the page keeps your game. "Save progress" gives an 8-character resume code and "Insert resume code" continues that game on any device.
 
 ## Library
 
@@ -10,7 +10,7 @@ Ready-made books are `.json` files in `backend/library/`. The folder is re-read 
 
 A book looks like `backend/library/crystal-caverns.json`: a `title`, an optional `author`, `description` and `genre`, and `sections` with an `id`, `text`, `type` (`BEGIN`, `NODE` or `END`) and `options`. Each option has a `description`, a `gotoId` and an optional `consequence` (`LOSE_HEALTH` or `GAIN_HEALTH`, a `value` and a `text`). An `END` section is a win unless it has `"outcome": "ENDING"`. Invalid files are skipped and the reason is written to the backend log.
 
-A local [Ollama](https://ollama.com) model (`gemma3:1b` by default) writes a description and genre for books that do not define them; the backend writes them into the book's JSON file (as `"genre"` and `"description"`), so each book is described once and you can edit the text afterwards. Run `ollama pull gemma3:1b` once, or set `app.ollama.enabled: false`. Ollama is not needed for the AI-written stories.
+A book's `genre` and `description` come from its file. A book without a `genre` is listed under "Library", and one without a `description` shows none.
 
 ## Set up the OpenAI API key
 
@@ -54,3 +54,11 @@ npm start
 ```
 
 The OpenAI API needs internet access and an API account with access to the selected model. If the key is missing or rejected, or the account has reached its request limit, the app displays an error message.
+
+## Rate limit, cost report, health check and Docker
+
+- **Rate limit.** Starting a generated story, choosing its difficulty and retrying generation are the requests that call OpenAI. Each client address gets `app.rate-limit.per-client` of them per `window` (default 20 per hour; a game uses 2), and everyone together gets `global` (default 300). Over the limit the API answers `429` with a `Retry-After` header. Behind a load balancer set `FORWARD_HEADERS_STRATEGY=framework`, otherwise every player looks like the balancer.
+- **Cost report.** Every OpenAI response's token counts are added to the `api_usage` table (per day and model). Put `ADMIN_TOKEN=your-token` in the project-root `.env` file (next to `OPENAI_API_KEY`; `run-app.ps1` and `docker compose` both read it), put the prices from your OpenAI pricing page under `app.usage.prices` in `application.yml`, then open `http://localhost:8081/admin.html` (on the backend's own port, not the Angular one), enter the token and pick a period. The page calls `GET /api/admin/usage?days=30` with the header `X-Admin-Token`, which you can also call yourself. Without a token the endpoint answers 404; without a price the report shows tokens only.
+- **Health.** `GET /actuator/health` is `UP` only while the database answers (`/actuator/health/liveness` and `/readiness` also exist). Nothing else from actuator is exposed.
+- **Docker.** `docker build -t adventure-backend backend`, or `docker compose --profile app up --build` to run the database and the backend together (set `OPENAI_API_KEY` first).
+- **Tests.** `mvn test` runs the unit tests, `mvn verify` also runs the `*IT` tests (Docker Desktop must be running).

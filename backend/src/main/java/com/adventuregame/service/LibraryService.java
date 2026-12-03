@@ -4,7 +4,6 @@ import com.adventuregame.config.AppProperties;
 import com.adventuregame.util.BookDifficulty;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -13,23 +12,19 @@ import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentMap;
 import java.util.stream.Stream;
 
 import static com.adventuregame.model.GameModels.*;
 
 /**
  * Reads ready-made books (one .json file each) from a folder on the server.
+ * A book's genre and description come from its file.
  * There is no upload endpoint: whoever can write to the folder is the admin.
  * The folder is re-read whenever a file is added, changed or removed, so no restart is needed.
  */
@@ -50,32 +45,20 @@ public class LibraryService {
     @JsonIgnoreProperties(ignoreUnknown = true)
     record BookConsequence(String type, String value, String text) { }
 
-    /**
-     * What the library list shows. description and genre come from the book file when it defines them,
-     * otherwise from Ollama; "pending" means Ollama has not answered yet.
-     */
+    /** What the library list shows. A book without a "genre" in its file is listed under "Library". */
     public record BookSummary(String id, String title, String author, String description, String genre,
-                              String difficulty, int sections, boolean pending) { }
+                              String difficulty, int sections) { }
 
-    private record Book(String id, String title, String author, String fileDescription, String fileGenre,
-                        Adventure adventure, int startId, String difficulty, Path file) { }
-
-    private static final long RETRY_AFTER_MS = 60_000;
+    private record Book(String id, String title, String author, String description, String genre,
+                        Adventure adventure, int startId, String difficulty) { }
 
     private final ObjectMapper objectMapper;
-    private final OllamaBookDescriber describer;
     private final Path directory;
-    /** Answers from Ollama, shown at once; they are also written into the book's file, which is where they live. */
-    private final ConcurrentMap<String, OllamaBookDescriber.Described> described = new ConcurrentHashMap<>();
-    private final ConcurrentMap<String, Long> retryAt = new ConcurrentHashMap<>();
-    private final Set<String> inFlight = ConcurrentHashMap.newKeySet();
-    private final ExecutorService describing = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("library-describer").factory());
     private String signature = null;
     private Map<String, Book> books = Map.of();
 
-    public LibraryService(AppProperties props, ObjectMapper objectMapper, OllamaBookDescriber describer) {
+    public LibraryService(AppProperties props, ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
-        this.describer = describer;
         this.directory = Path.of(props.library().directory()).toAbsolutePath();
         try {
             Files.createDirectories(directory);
@@ -85,13 +68,9 @@ public class LibraryService {
         log.info("Library folder: {}", directory);
     }
 
-    @PreDestroy
-    void shutdown() { describing.shutdownNow(); }
-
     public List<BookSummary> list() {
-        Map<String, Book> current = refresh();
-        scheduleDescriptions(current.values());
-        return current.values().stream().map(this::summary).toList();
+        return refresh().values().stream().map(book -> new BookSummary(book.id(), book.title(), book.author(),
+                book.description(), book.genre(), book.difficulty(), book.adventure().sections().size())).toList();
     }
 
     /** The adventure and its first section id, or null when there is no such book. */
@@ -99,67 +78,10 @@ public class LibraryService {
         Book book = refresh().get(id);
         if (book == null) return null;
         Adventure adventure = book.adventure();
-        String genre = summary(book).genre();
-        return new Started(new Adventure(adventure.title(), genre == null ? "Library" : genre, adventure.sections()), book.startId());
+        return new Started(new Adventure(adventure.title(), book.genre(), adventure.sections()), book.startId());
     }
 
     public record Started(Adventure adventure, int startId) { }
-
-    // ---------------------------------------------------------------- descriptions from Ollama
-
-    private BookSummary summary(Book book) {
-        OllamaBookDescriber.Described answer = described.get(book.id());
-        String description = book.fileDescription() != null ? book.fileDescription() : answer != null ? answer.description() : null;
-        String genre = book.fileGenre() != null ? book.fileGenre() : answer != null ? answer.genre() : null;
-        boolean needed = description == null || genre == null;
-        Long retry = retryAt.get(book.id());
-        boolean waiting = describer.enabled() && needed && (retry == null || System.currentTimeMillis() >= retry);
-        if (genre == null && !waiting) genre = "Library";
-        return new BookSummary(book.id(), book.title(), book.author(), description, genre, book.difficulty(), book.adventure().sections().size(), waiting);
-    }
-
-    /** Queues one Ollama request per book that still needs a description or genre. Runs one at a time. */
-    private void scheduleDescriptions(Iterable<Book> all) {
-        if (!describer.enabled()) return;
-        for (Book book : all) {
-            if (!summary(book).pending() || !inFlight.add(book.id())) continue;
-            describing.submit(() -> describe(book));
-        }
-    }
-
-    private void describe(Book book) {
-        try {
-            OllamaBookDescriber.Described answer = describer.describe(book.title(), book.author(), book.adventure());
-            answer = new OllamaBookDescriber.Described(answer.description(), answer.genre() == null ? "Library" : answer.genre());
-            described.put(book.id(), answer);
-            writeIntoFile(book, answer);
-            log.info("Catalogued library book {}: {}", book.id(), answer.genre());
-        } catch (Exception exception) {
-            log.warn("Could not catalogue library book {} with Ollama ({}). Is Ollama running and the model pulled?",
-                    book.id(), exception.getMessage());
-            retryAt.put(book.id(), System.currentTimeMillis() + RETRY_AFTER_MS);
-        } finally {
-            inFlight.remove(book.id());
-        }
-    }
-
-    /** Adds the missing "genre" and "description" at the top of the book file and leaves the rest of the file as it was. */
-    private void writeIntoFile(Book book, OllamaBookDescriber.Described answer) {
-        try {
-            String text = Files.readString(book.file());
-            int open = text.indexOf('{');
-            if (open < 0) return;
-            StringBuilder added = new StringBuilder();
-            if (book.fileGenre() == null) added.append("\n  \"genre\": ").append(objectMapper.writeValueAsString(answer.genre())).append(',');
-            if (book.fileDescription() == null) added.append("\n  \"description\": ").append(objectMapper.writeValueAsString(answer.description())).append(',');
-            if (added.isEmpty()) return;
-            Path temporary = book.file().resolveSibling(book.file().getFileName() + ".tmp");
-            Files.writeString(temporary, text.substring(0, open + 1) + added + text.substring(open + 1));
-            Files.move(temporary, book.file(), StandardCopyOption.REPLACE_EXISTING);
-        } catch (Exception exception) {
-            log.warn("Could not write the description into {}: {}", book.file().getFileName(), exception.getMessage());
-        }
-    }
 
     // ---------------------------------------------------------------- loading
 
@@ -248,11 +170,12 @@ public class LibraryService {
             sections.add(new Section(section.id(), section.text(), type, outcome, "END".equals(type) ? List.of() : options));
         }
         if (startId == null) throw new IllegalArgumentException("no BEGIN section");
+        if (sections.stream().noneMatch(section -> "END".equals(section.type()))) throw new IllegalArgumentException("no END section");
 
-        Adventure adventure = new Adventure(book.title(), "Library", sections);
+        Adventure adventure = new Adventure(book.title(), blank(book.genre()) ? "Library" : book.genre(), sections);
         return new Book(id, book.title(), blank(book.author()) ? null : book.author(),
-                blank(book.description()) ? null : book.description(), blank(book.genre()) ? null : book.genre(),
-                adventure, startId, BookDifficulty.rate(sections, startId), file);
+                blank(book.description()) ? null : book.description(), blank(book.genre()) ? "Library" : book.genre(),
+                adventure, startId, BookDifficulty.rate(sections, startId));
     }
 
     private static int healthChange(int sectionId, BookConsequence consequence) {

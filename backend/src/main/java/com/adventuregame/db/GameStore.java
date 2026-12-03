@@ -10,7 +10,6 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 
-import static com.adventuregame.model.GameModels.GameSave;
 import static com.adventuregame.model.GameModels.Snapshot;
 
 /**
@@ -72,20 +71,20 @@ public class GameStore {
     // ---------------------------------------------------------------- resume codes (these may throw)
 
     /** A game has at most one resume code: asking again replaces the earlier one. */
-    public void putSave(String codeHash, String gameId, GameSave save) {
+    public void putSave(String codeHash, String gameId, Snapshot snapshot) {
         db.sql("DELETE FROM saves WHERE game_id = :game").param("game", gameId).update();
         db.sql("INSERT INTO saves (code_hash, game_id, data) VALUES (:hash, :game, CAST(:data AS jsonb))")
-                .param("hash", codeHash).param("game", gameId).param("data", json.writeValueAsString(save)).update();
+                .param("hash", codeHash).param("game", gameId).param("data", json.writeValueAsString(snapshot)).update();
     }
 
     /** Looks a save up and marks it as used, which restarts its expiry time. */
-    public GameSave findSave(String codeHash, Duration maxIdle) {
+    public Snapshot findSave(String codeHash, Duration maxIdle) {
         return db.sql("""
                         UPDATE saves SET last_used_at = now()
                         WHERE code_hash = :hash AND last_used_at > :cutoff
                         RETURNING CAST(data AS text)""")
                 .param("hash", codeHash).param("cutoff", cutoff(maxIdle)).query(String.class).optional()
-                .map(text -> json.readValue(text, GameSave.class)).orElse(null);
+                .map(text -> json.readValue(text, Snapshot.class)).orElse(null);
     }
 
     // ---------------------------------------------------------------- housekeeping

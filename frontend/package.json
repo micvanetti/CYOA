@@ -2,7 +2,7 @@
   "name": "genre-adventure-game",
   "version": "1.0.0",
   "private": true,
-  "scripts": { "start": "ng serve --port 4201", "build": "ng build" },
+  "scripts": { "start": "ng serve --port 4201 --proxy-config proxy.conf.json", "build": "ng build" },
   "dependencies": {
     "@angular/common": "^22.3.0",
     "@angular/compiler": "^22.3.0",

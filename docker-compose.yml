@@ -15,5 +15,22 @@ services:
       timeout: 3s
       retries: 20
 
+  # The backend itself:  docker compose --profile app up --build
+  # (without --profile app only the database starts, as before; run the backend from your IDE or mvn)
+  app:
+    profiles: ["app"]
+    build: ./backend
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8081:8081"
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/adventure
+      DB_USER: adventure
+      DB_PASSWORD: adventure
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+
 volumes:
   pgdata:

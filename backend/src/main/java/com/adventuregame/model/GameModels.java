@@ -1,7 +1,5 @@
 package com.adventuregame.model;
 
-import com.adventuregame.db.GameStore;
-
 import java.util.List;
 
 public final class GameModels {
@@ -36,7 +34,4 @@ public final class GameModels {
                            String lastConsequence, Integer lastHealthChange,
                            boolean storyReady, boolean storyGenerating, String storyError, int revision) { }
 
-    public record GameSave(String format, int version, String gameId, Adventure adventure, String difficulty,
-                           int currentSectionId, int health, boolean finished,
-                           boolean victory, boolean dead, Boolean library) { }
 }

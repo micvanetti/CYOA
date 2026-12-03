@@ -116,10 +116,12 @@ public class OpenAiStoryGenerator {
     private final ObjectMapper objectMapper;
     private final AppProperties.OpenAi config;
     private final Semaphore permits;
+    private final UsageTracker usage;
 
-    public OpenAiStoryGenerator(AppProperties props, ObjectMapper objectMapper) {
+    public OpenAiStoryGenerator(AppProperties props, ObjectMapper objectMapper, UsageTracker usage) {
         this.config = props.openai();
         this.objectMapper = objectMapper;
+        this.usage = usage;
         this.permits = new Semaphore(Math.max(1, config.maxConcurrentCalls()));
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(config.connectTimeout());
@@ -259,6 +261,7 @@ public class OpenAiStoryGenerator {
             long started = System.nanoTime();
             try {
                 Map<?, ?> response = send(call);
+                recordUsage(call.model(), response);   // tokens are billed even when the story turns out unusable
                 String content = extractOutputText(response);
                 if (content == null || content.isBlank()) throw new StoryFormatException("OpenAI returned an empty story.");
                 T result = call.parser().apply(content);
@@ -301,6 +304,13 @@ public class OpenAiStoryGenerator {
             permits.release();
         }
     }
+
+    private void recordUsage(String model, Map<?, ?> response) {
+        if (response == null || !(response.get("usage") instanceof Map<?, ?> used)) return;
+        usage.record(model, tokens(used.get("input_tokens")), tokens(used.get("output_tokens")));
+    }
+
+    private static long tokens(Object value) { return value instanceof Number number ? number.longValue() : 0; }
 
     private static boolean isTransient(RestClientResponseException exception) {
         int status = exception.getStatusCode().value();

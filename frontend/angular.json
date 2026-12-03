@@ -20,6 +20,7 @@
         },
         "serve": {
           "builder": "@angular/build:dev-server",
+          "options": { "proxyConfig": "proxy.conf.json" },
           "configurations": {
             "production": { "buildTarget": "genre-adventure-game:build:production" },
             "development": { "buildTarget": "genre-adventure-game:build:development" }

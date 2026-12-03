@@ -61,9 +61,6 @@
             <div class="cards">
               @for (genre of genres; track genre.name; let i = $index) {
                 <button type="button" class="opt card" [attr.data-tone]="i % 4"
-                        (mouseenter)="warmGenre(genre.name)" (focus)="warmGenre(genre.name)"
-                        (touchstart)="warmGenre(genre.name)"
-                        (mouseleave)="cancelWarm()" (blur)="cancelWarm()"
                         (click)="startAdventure(genre.name)">
                   <strong class="card-title">{{ genre.label }}</strong>
                   <span class="card-text">{{ genre.description }}</span>
@@ -94,12 +91,11 @@
               <div class="shelf">
                 @for (book of visibleBooks(); track book.id) {
                   <button type="button" class="opt book" (click)="startBook(book)" [disabled]="loading()">
-                    <span class="book-genre" [class.waiting]="!book.genre">{{ book.genre ? genreLabel(book.genre) : 'Cataloguing…' }}</span>
+                    <span class="book-genre">{{ genreLabel(book.genre ?? 'Library') }}</span>
                     <span class="book-level">{{ book.difficulty }}</span>
                     <strong class="book-title">{{ book.title }}</strong>
                     @if (book.author) { <span class="book-author">by {{ book.author }}</span> }
                     @if (book.description) { <span class="book-text">{{ book.description }}</span> }
-                    @else if (book.pending) { <span class="book-text waiting">Writing a description…</span> }
                     <span class="book-cta" aria-hidden="true">Read →</span>
                   </button>
                 }
@@ -278,6 +274,6 @@
   }
 
   <footer class="site-footer">
-    <p>Every story is written for you as you play.</p>
+    <p>Pietro says hi.</p>
   </footer>
 </main>

@@ -91,9 +91,6 @@ public class GameService {
         synchronized (session) { return session.view(); }
     }
 
-    /** Hover/focus hint from the client: top up the opening pool for this genre. */
-    public void warm(String genre) { openings.refill(genre); }
-
     /** Choosing the difficulty starts writing the rest of the story at that level. */
     public GameState chooseDifficulty(String id, String difficulty) {
         Session session = getSession(id);
@@ -273,10 +270,12 @@ public class GameService {
         }
     }
 
-    // ---------------------------------------------------------------- save and restore
+    // ---------------------------------------------------------------- resume codes
 
-    public GameSave save(String id) {
+    /** Stores the game on the server and returns a new code for it (the previous code of this game stops working). */
+    public String createResumeCode(String id) {
         Session session = getSession(id);
+        Snapshot snapshot;
         synchronized (session) {
             if (!session.storyReady) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Wait until the story is ready before saving progress.");
@@ -284,47 +283,13 @@ public class GameService {
             if (session.difficulty == null) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Choose a difficulty before saving progress.");
             }
-            return new GameSave("adventure-game-save", 1, session.id, session.adventure(), session.difficulty,
-                    session.currentSectionId, session.health, session.finished, session.victory, session.dead,
-                    session.library ? Boolean.TRUE : null);
+            snapshot = session.snapshot();
         }
-    }
-
-    public GameState restore(GameSave save) {
-        if (save == null || !"adventure-game-save".equals(save.format()) || save.version() != 1 || save.adventure() == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This is not a supported game save file.");
-        }
-        List<Section> sections = save.adventure().sections() == null ? List.of() : save.adventure().sections();
-        boolean sectionExists = sections.stream().filter(section -> section != null)
-                .anyMatch(section -> section.id() == save.currentSectionId());
-        if (!sectionExists || save.health() < 0 || save.health() > 10) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The saved position or health value is invalid.");
-        }
-        String id = UUID.randomUUID().toString();
-        String difficulty = save.difficulty() == null ? "Medium" : save.difficulty();
-        Session session = new Session(id, save.adventure(), save.currentSectionId(), difficulty);
-        session.library = Boolean.TRUE.equals(save.library());
-        session.health = save.health();
-        session.finished = save.finished();
-        session.dead = save.dead() || save.health() == 0;
-        Section current = session.sections.get(save.currentSectionId());
-        session.victory = !session.dead && current != null && "END".equals(current.type()) && "VICTORY".equals(current.outcome());
-        session.finished = session.finished || session.dead || (current != null && "END".equals(current.type()));
-        sessions.put(id, session);
-        persist(session);
-        synchronized (session) { return session.view(); }
-    }
-
-    // ---------------------------------------------------------------- resume codes
-
-    /** Stores the game on the server and returns a new code for it (the previous code of this game stops working). */
-    public String createResumeCode(String id) {
-        GameSave save = save(id);                    // checks that the story is ready and a difficulty is chosen
         // Short codes can collide with another game's code; draw again until a free one is found.
         for (int attempt = 0; attempt < 50; attempt++) {
             String code = ResumeCode.generate();
             try {
-                store.putSave(ResumeCode.hash(code), id, save);
+                store.putSave(ResumeCode.hash(code), id, snapshot);
                 return code;
             } catch (DuplicateKeyException collision) {
                 // try another code
@@ -335,16 +300,20 @@ public class GameService {
         throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Could not create a resume code. Try again.");
     }
 
+    /** Continues a stored game as a new game, so the same code can be used again on another device. */
     public GameState resume(String code) {
         String normalized = ResumeCode.normalize(code);
-        GameSave save;
+        Snapshot snapshot;
         try {
-            save = normalized == null ? null : store.findSave(ResumeCode.hash(normalized), savedGameTtl);
+            snapshot = normalized == null ? null : store.findSave(ResumeCode.hash(normalized), savedGameTtl);
         } catch (DataAccessException exception) {
             throw unavailable(exception);
         }
-        if (save == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "That resume code was not found or has expired.");
-        return restore(save);
+        if (snapshot == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "That resume code was not found or has expired.");
+        Session session = new Session(UUID.randomUUID().toString(), snapshot);
+        sessions.put(session.id, session);
+        persist(session);
+        synchronized (session) { return session.view(); }
     }
 
     private static ResponseStatusException unavailable(Exception cause) {
@@ -356,7 +325,7 @@ public class GameService {
     public void stop(String id) {
         Session session = sessions.remove(id);
         if (session != null) session.emitters.forEach(SseEmitter::complete);
-        workers.submit(() -> store.deleteGame(id));
+        store.deleteGame(id);                       // at once, so a reload cannot bring the game back from its autosave
     }
 
     /** Every new AI game costs several OpenAI calls, so the number of live games is capped. */
@@ -376,14 +345,14 @@ public class GameService {
     private void persist(Session session) {
         Snapshot snapshot;
         synchronized (session) { snapshot = session.snapshot(); }
-        workers.submit(() -> store.saveGame(snapshot));
+        workers.submit(() -> { if (sessions.containsKey(snapshot.id())) store.saveGame(snapshot); });   // not for a closed game
     }
 
     /** After a restart the game is not in memory; bring it back from its autosave. */
     private Session recover(String id) {
         Snapshot snapshot = store.loadGame(id, sessionTtl);
         if (snapshot == null) return null;
-        Session loaded = new Session(snapshot);
+        Session loaded = new Session(snapshot.id(), snapshot);
         Session existing = sessions.putIfAbsent(id, loaded);
         return existing != null ? existing : loaded;
     }
@@ -463,8 +432,8 @@ public class GameService {
         }
 
         /** A game brought back from its autosave. Generation that was running when the backend stopped is lost, so say so. */
-        private Session(Snapshot snapshot) {
-            this.id = snapshot.id();
+        private Session(String id, Snapshot snapshot) {
+            this.id = id;
             this.opening = snapshot.opening();
             this.title = snapshot.adventure().title();
             this.genre = snapshot.adventure().genre();

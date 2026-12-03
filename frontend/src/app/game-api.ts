@@ -6,9 +6,9 @@ import { BookSummary, Difficulty, GameState } from './game.model';
 @Injectable({ providedIn: 'root' })
 export class GameApi {
   private readonly http = inject(HttpClient);
-  // Move this to environment.ts when you add a production build.
-  private readonly baseUrl = 'http://localhost:8081/api/games';
-  private readonly libraryUrl = 'http://localhost:8081/api/library';
+  // Relative addresses: the dev server forwards /api to the backend (proxy.conf.json), a production host does the same.
+  private readonly baseUrl = '/api/games';
+  private readonly libraryUrl = '/api/library';
 
   /** Ready-made books found in the server's library folder. */
   library(): Observable<BookSummary[]> {
@@ -24,10 +24,6 @@ export class GameApi {
   }
 
   /** Hint that the player is about to pick this genre. Creates no game; the server just prepares an opening. */
-  warm(genre: string): Observable<void> {
-    return this.http.post<void>(`${this.baseUrl}/warm`, { genre });
-  }
-
   chooseDifficulty(gameId: string, difficulty: Difficulty): Observable<GameState> {
     return this.http.post<GameState>(`${this.baseUrl}/${gameId}/difficulty`, { difficulty });
   }

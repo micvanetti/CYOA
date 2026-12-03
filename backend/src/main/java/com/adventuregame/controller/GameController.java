@@ -11,7 +11,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -29,14 +28,6 @@ public class GameController {
     public GameState start(@RequestBody GenreRequest request) {
         requireGenre(request);
         return games.start(request.genre());
-    }
-
-    /** Called when the player hovers or focuses a genre: tops up the opening pool, creates no game. */
-    @PostMapping("/warm")
-    @ResponseStatus(HttpStatus.ACCEPTED)
-    public void warm(@RequestBody GenreRequest request) {
-        requireGenre(request);
-        games.warm(request.genre());
     }
 
     @GetMapping("/{id}")

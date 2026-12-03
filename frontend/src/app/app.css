@@ -55,7 +55,6 @@ h1, h2, p { margin: 0; }
   text-transform: uppercase;
 }
 
-a.pill:focus-visible { outline: 3px dashed #000; outline-offset: 3px; }
 
 /* Save progress / Back to library, sitting just above the reading box, left-aligned */
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; margin: 0 0 40px; }
@@ -108,8 +107,7 @@ a.pill:focus-visible { outline: 3px dashed #000; outline-offset: 3px; }
 
 button { font: inherit; color: inherit; cursor: pointer; }
 button:disabled { cursor: not-allowed; }
-button:focus-visible { outline: 3px dashed #000; outline-offset: 3px; }
-
+a.pill:focus-visible, button:focus-visible, .search:focus-visible, .genre-select:focus-visible { outline: 3px dashed #000; outline-offset: 3px; }
 .rule { margin: 18px 0; border: 0; border-top: 1px solid #000; }
 
 .dim { color: var(--text); font-size: 17px; }
@@ -225,7 +223,6 @@ button:focus-visible { outline: 3px dashed #000; outline-offset: 3px; }
 }
 .book-genre { margin-bottom: 8px; }
 .book-level { margin-bottom: 24px; background: var(--tan); }
-.waiting { font-style: italic; opacity: 0.65; }
 .empty { text-align: center; }
 
 .toolbar { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 64px; }
@@ -241,7 +238,6 @@ button:focus-visible { outline: 3px dashed #000; outline-offset: 3px; }
 }
 .search { flex: 1 1 260px; min-width: 0; }
 .genre-select { flex: 0 1 220px; cursor: pointer; }
-.search:focus-visible, .genre-select:focus-visible { outline: 3px dashed #000; outline-offset: 3px; }
 
 .loading {
   max-width: 540px;

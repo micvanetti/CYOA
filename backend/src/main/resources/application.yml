@@ -3,6 +3,21 @@ server:
   compression:
     enabled: true             # JSON responses shrink to about a quarter; event streams are not compressed
 
+  # Behind a load balancer (AWS ALB, nginx) set FORWARD_HEADERS_STRATEGY=framework so the rate limit sees the player's
+  # address and not the balancer's. Leave it as "none" when the backend is reached directly, or the header can be faked.
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health         # only /actuator/health is public; nothing else is exposed
+  endpoint:
+    health:
+      probes:
+        enabled: true           # adds /actuator/health/liveness and /actuator/health/readiness
+      show-details: never
+
 spring:
   threads:
     virtual:
@@ -19,8 +34,6 @@ spring:
       mode: always             # runs schema.sql at start (CREATE TABLE IF NOT EXISTS, safe to repeat)
 
 app:
-  cors:
-    allowed-origins: http://localhost:4201
   openai:
     url: https://api.openai.com
     api-key: ${OPENAI_API_KEY:}
@@ -35,10 +48,16 @@ app:
     warm-on-startup: false      # true = fill every genre's pool at startup (8 genres x pool size calls)
     session-ttl: 30m          # idle time after which a game is removed; reloading the page does not end it
     saved-game-ttl: 90d       # a resume code stops working after this long without being used
+  rate-limit:
+    enabled: true               # applies to starting a generated story, choosing its difficulty and retrying generation
+    per-client: 20              # per client address and window (a normal game uses 2)
+    global: 300                 # per window for everybody together, a ceiling on the OpenAI bill
+    window: 1h
+  usage:
+    admin-token: ${ADMIN_TOKEN:}   # empty = GET /api/admin/usage is off; otherwise send it as the X-Admin-Token header
+    # Prices in US dollars per 1 million tokens, copied from your OpenAI pricing page. Without a price the report shows tokens only.
+    # A model name that contains a dot needs brackets: "[gpt-4.1]".
+    # prices:
+    #   gpt-6-luna: { input-per-million: 0.00, output-per-million: 0.00 }
   library:
     directory: library          # drop book .json files here; the list refreshes by itself
-  ollama:
-    enabled: true               # false = skip cataloguing; books then show only what their file defines
-    url: http://localhost:11434
-    model: gemma3:1b
-    timeout: 90s

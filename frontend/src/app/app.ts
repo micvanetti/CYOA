@@ -63,32 +63,14 @@ export class App implements OnInit, OnDestroy {
 
   private lastSave?: { position: string; code: string };
   private streamSub?: Subscription;
-  private warmTimer?: ReturnType<typeof setTimeout>;
-  private libraryTimer?: ReturnType<typeof setTimeout>;
-  private readonly warmed = new Set<string>();
 
   ngOnInit(): void {
     if (this.routeGameId()) this.syncWithLocation(); else this.loadLibrary();
   }
 
   ngOnDestroy(): void {
-    clearTimeout(this.libraryTimer);
     this.streamSub?.unsubscribe();
   }
-
-  // ------------------------------------------------------------ genre prefetch
-
-  /** Called on hover, focus or touch of a genre card: asks the server to prepare an opening. */
-  protected warmGenre(genre: string): void {
-    if (this.warmed.has(genre)) return;
-    clearTimeout(this.warmTimer);
-    this.warmTimer = setTimeout(() => {
-      this.warmed.add(genre);
-      this.api.warm(genre).subscribe({ error: () => this.warmed.delete(genre) });
-    }, 200);
-  }
-
-  protected cancelWarm(): void { clearTimeout(this.warmTimer); }
 
   /** Short display name for a genre value that comes from the backend. */
   protected genreLabel(name: string): string {
@@ -97,16 +79,11 @@ export class App implements OnInit, OnDestroy {
 
   // ------------------------------------------------------------ library
 
-  /** Loads the book list; while the local model is still describing books, checks again every few seconds. */
   private loadLibrary(): void {
-    clearTimeout(this.libraryTimer);
     this.api.library().subscribe({
       next: books => {
         this.books.set(books);
         this.libraryLoaded.set(true);
-        if (books.some(book => book.pending) && !this.game()) {
-          this.libraryTimer = setTimeout(() => this.loadLibrary(), 4000);
-        }
       },
       error: () => { this.books.set([]); this.libraryLoaded.set(true); }
     });
@@ -116,10 +93,8 @@ export class App implements OnInit, OnDestroy {
 
   /** Opens a ready-made book. Its whole story exists already, so only the difficulty is left to choose. */
   protected startBook(book: BookSummary): void {
-    this.cancelWarm();
     this.error.set('');
     this.loading.set(true);
-    clearTimeout(this.libraryTimer);
     this.setup.set(null);
     this.selectedGenre.set('library');
     this.api.startBook(book.id).subscribe({
@@ -138,7 +113,6 @@ export class App implements OnInit, OnDestroy {
    * Once both the opening exists and a difficulty is chosen, the first page appears.
    */
   protected startAdventure(genre: string): void {
-    this.cancelWarm();
     this.error.set('');
     const token = ++this.startToken;
     this.chosenDifficulty.set(null);
@@ -309,7 +283,6 @@ export class App implements OnInit, OnDestroy {
     }
     if (this.game()?.gameId === gameId) return;
     this.streamSub?.unsubscribe();
-    clearTimeout(this.libraryTimer);
     this.error.set('');
     this.game.set(null);
     this.setup.set(null);
@@ -363,7 +336,7 @@ export class App implements OnInit, OnDestroy {
 
   private errorMessage(error: unknown, fallback: string): string {
     if (error instanceof HttpErrorResponse) {
-      if (error.status === 0) return 'Cannot reach the Spring Boot backend at localhost:8081. Check that the backend window is running.';
+      if (error.status === 0) return 'Cannot reach the backend. Check that the backend window is running.';
       const detail = error.error?.detail;
       if (typeof detail === 'string' && detail.trim()) return detail;
       const message = error.error?.message;

@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Adventure Books - OpenAI usage</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; margin: 0; padding: 24px; background: #f7f1e3; color: #1c1c1c; }
+    main { max-width: 900px; margin: 0 auto; }
+    h1 { margin: 0 0 16px; font-size: 1.5rem; }
+    form { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+    input, select, button { font: inherit; padding: 8px 10px; border: 2px solid #000; border-radius: 6px; background: #fff; }
+    input { flex: 1 1 260px; }
+    button { background: #000; color: #fff; cursor: pointer; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .card { background: #fff; border: 2px solid #000; border-radius: 8px; padding: 12px; }
+    .card b { display: block; font-size: 1.4rem; }
+    .card span { font-size: .85rem; color: #555; }
+    table { width: 100%; border-collapse: collapse; background: #fff; border: 2px solid #000; }
+    th, td { padding: 8px 10px; text-align: right; border-bottom: 1px solid #ddd; }
+    th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+    #message { margin: 0 0 16px; font-weight: 600; }
+    .error { color: #a30000; }
+    .warn { color: #7a4b00; }
+    [hidden] { display: none; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>OpenAI usage</h1>
+  <form id="form">
+    <input id="token" type="password" placeholder="Admin token" autocomplete="off" required>
+    <select id="days" aria-label="Period">
+      <option value="1">Today</option>
+      <option value="7">Last 7 days</option>
+      <option value="30" selected>Last 30 days</option>
+      <option value="90">Last 90 days</option>
+      <option value="365">Last year</option>
+    </select>
+    <button type="submit">Show</button>
+  </form>
+  <p id="message" role="status"></p>
+  <div id="result" hidden>
+    <div class="cards" id="cards"></div>
+    <table>
+      <thead><tr><th>Day</th><th>Model</th><th>Calls</th><th>Input tokens</th><th>Output tokens</th><th>Cost (USD)</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const number = new Intl.NumberFormat();
+  const money = value => '$' + value.toFixed(4);
+
+  // The token is kept for this browser tab only, never in a cookie or localStorage.
+  try { $('token').value = sessionStorage.getItem('adminToken') || ''; } catch { /* storage can be blocked */ }
+
+  function say(text, cls) {
+    $('message').textContent = text;
+    $('message').className = cls || '';
+  }
+
+  function add(parent, tag, text) {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    parent.appendChild(element);
+    return element;
+  }
+
+  function show(report) {
+    const cards = $('cards');
+    cards.replaceChildren();
+    for (const [label, value] of [
+      ['Estimated cost', money(report.costUsd)],
+      ['Calls', number.format(report.calls)],
+      ['Input tokens', number.format(report.inputTokens)],
+      ['Output tokens', number.format(report.outputTokens)]]) {
+      const card = add(cards, 'div', '');
+      card.className = 'card';
+      add(card, 'b', value);
+      add(card, 'span', label);
+    }
+    const body = $('rows');
+    body.replaceChildren();
+    for (const row of report.rows) {
+      const tr = add(body, 'tr', '');
+      for (const text of [row.day, row.model, number.format(row.calls), number.format(row.inputTokens),
+                          number.format(row.outputTokens), row.costUsd == null ? 'no price set' : money(row.costUsd)]) {
+        add(tr, 'td', text);
+      }
+    }
+    $('result').hidden = false;
+    if (report.unpricedModels.length) {
+      say('No price is set for ' + report.unpricedModels.join(', ') + ', so its cost is not in the total. Add it under app.usage.prices.', 'warn');
+    } else if (!report.rows.length) {
+      say('No OpenAI calls in this period.');
+    } else {
+      say('');
+    }
+  }
+
+  $('form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const token = $('token').value.trim();
+    try { sessionStorage.setItem('adminToken', token); } catch { /* ignore */ }
+    say('Loading...');
+    $('result').hidden = true;
+    try {
+      const response = await fetch('/api/admin/usage?days=' + encodeURIComponent($('days').value), { headers: { 'X-Admin-Token': token } });
+      if (response.status === 401) return say('Wrong admin token.', 'error');
+      if (response.status === 404) return say('The usage report is switched off: start the backend with ADMIN_TOKEN set.', 'error');
+      if (!response.ok) return say('The server answered ' + response.status + '.', 'error');
+      show(await response.json());
+    } catch {
+      say('Could not reach the backend.', 'error');
+    }
+  });
+</script>
+</body>
+</html>
