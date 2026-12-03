@@ -17,7 +17,7 @@
   </ng-template>
 
   <header class="site-header">
-    <a class="pill" href="#/" (click)="goHome($event)">Adventure Books</a>
+    <a class="pill" href="#/" (click)="goHome($event)">Adventure BooketyBooks</a>
     @if (!game() && !setup()) {
       @if (resumeOpen()) {
         <form class="resume-form" (submit)="$event.preventDefault(); resumeWithCode(codeInput.value)">
@@ -39,9 +39,9 @@
     <section class="home" aria-labelledby="home-title">
       <div class="hero">
         <hr class="rule">
-        <h1 id="home-title">Your choices.<br>Your fate.</h1>
+        <h1 id="home-title">You get to choose.</h1>
         <hr class="rule">
-        <p class="warning"><span>Beware! Danger lurks on every page.</span></p>
+        <p class="warning"><span>Don't laugh at your friends' choices!<br>You are one of them.</span></p>
       </div>
 
       <div class="band tan">
@@ -92,7 +92,7 @@
                 @for (book of visibleBooks(); track book.id) {
                   <button type="button" class="opt book" (click)="startBook(book)" [disabled]="loading()">
                     <span class="book-genre">{{ genreLabel(book.genre ?? 'Library') }}</span>
-                    <span class="book-level">{{ levelName(book.difficulty) }}</span>
+                    <span class="book-level">{{ book.difficulty }}</span>
                     <strong class="book-title">{{ book.title }}</strong>
                     @if (book.author) { <span class="book-author">by {{ book.author }}</span> }
                     @if (book.description) { <span class="book-text">{{ book.description }}</span> }
