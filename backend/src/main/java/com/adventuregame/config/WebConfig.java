@@ -10,21 +10,33 @@ import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
-/** Puts the rate limit in front of the three requests that make the backend call OpenAI. */
+/**
+ * Puts the rate limits in front of the POST requests that cost money or can be abused:
+ * the ones that call OpenAI (own allowance), and the cheap ones that create games or saves (a second allowance).
+ */
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
     private final AppProperties.RateLimit config;
-    private final RateLimiter limiter;
+    private final RateLimiter paid;
+    private final RateLimiter light;
 
     public WebConfig(AppProperties props) {
         this.config = props.rateLimit();
-        this.limiter = new RateLimiter(config);
+        this.paid = new RateLimiter(config.perClient(), config.global(), config.window());
+        this.light = new RateLimiter(config.lightPerClient(), config.lightGlobal(), config.window());
     }
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         if (!config.enabled()) return;
-        registry.addInterceptor(new HandlerInterceptor() {
+        registry.addInterceptor(limit(paid)).addPathPatterns(
+                "/api/games", "/api/games/*/difficulty", "/api/games/*/retry-generation");
+        registry.addInterceptor(limit(light)).addPathPatterns(
+                "/api/library/*/games", "/api/games/*/resume-code", "/api/games/resume");
+    }
+
+    private static HandlerInterceptor limit(RateLimiter limiter) {
+        return new HandlerInterceptor() {
             @Override
             public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
                 if (!"POST".equals(request.getMethod())) return true;
@@ -33,8 +45,8 @@ public class WebConfig implements WebMvcConfigurer {
                 if (wait == 0) return true;
                 response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(wait));
                 throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
-                        "Too many stories were started. Please try again in " + (wait < 90 ? wait + " seconds." : (wait + 59) / 60 + " minutes."));
+                        "Too many requests. Please try again in " + (wait < 90 ? wait + " seconds." : (wait + 59) / 60 + " minutes."));
             }
-        }).addPathPatterns("/api/games", "/api/games/*/difficulty", "/api/games/*/retry-generation");
+        };
     }
 }

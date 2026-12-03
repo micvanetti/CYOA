@@ -14,14 +14,17 @@ public record AppProperties(@DefaultValue OpenAi openai, @DefaultValue Game game
                             @DefaultValue Library library, @DefaultValue RateLimit rateLimit) {
 
     /**
-     * Limits on the requests that cost money (starting a generated story, choosing its difficulty, retrying it).
-     * Each client address gets {@code perClient} of them per {@code window}, and everyone together gets {@code global}.
+     * Limits per client address and {@code window}, plus one ceiling for everybody together.
+     * Two groups: the requests that cost money (starting a generated story, choosing its difficulty, retrying it) and the
+     * cheap ones that use no AI (starting a library book, creating a resume code, resuming) with the "light" limits.
      */
     public record RateLimit(
             @DefaultValue("true") boolean enabled,
             @DefaultValue("20") int perClient,
             @DefaultValue("300") int global,
-            @DefaultValue("1h") Duration window) { }
+            @DefaultValue("1h") Duration window,
+            @DefaultValue("30") int lightPerClient,
+            @DefaultValue("1000") int lightGlobal) { }
 
     /** Folder with ready-made book files (.json). Relative paths are relative to where the backend is started. */
     public record Library(@DefaultValue("library") String directory) { }
@@ -38,5 +41,7 @@ public record AppProperties(@DefaultValue OpenAi openai, @DefaultValue Game game
 
     public record Game(
             @DefaultValue("30m") Duration sessionTtl,
-            @DefaultValue("90d") Duration savedGameTtl) { }
+            @DefaultValue("90d") Duration savedGameTtl,
+            @DefaultValue("50") int maxGames,
+            @DefaultValue("5000") int maxSaves) { }
 }

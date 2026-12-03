@@ -101,7 +101,7 @@ class AdventureApiIT {
         return id;
     }
 
-    // ---------------------------------------------------------------- health and admin
+    // ---------------------------------------------------------------- health
 
     @Test
     void healthIsUpWhileTheDatabaseIsReachable() throws Exception {

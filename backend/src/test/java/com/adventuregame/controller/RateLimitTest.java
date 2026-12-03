@@ -20,7 +20,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** Two paid requests are allowed per client in this test; the third is refused with 429. */
 @EnableConfigurationProperties(AppProperties.class)
 @WebMvcTest(controllers = GameController.class, properties = {
-        "app.rate-limit.per-client=2", "app.rate-limit.global=100", "app.rate-limit.window=1h"})
+        "app.rate-limit.per-client=2", "app.rate-limit.global=100", "app.rate-limit.window=1h",
+        "app.rate-limit.light-per-client=1", "app.rate-limit.light-global=100"})
 class RateLimitTest {
     @Autowired MockMvc mvc;
     @MockitoBean GameService games;
@@ -42,5 +43,13 @@ class RateLimitTest {
         mvc.perform(get("/api/games/abc")).andExpect(status().isOk());
         mvc.perform(post("/api/games/abc/choices").contentType(MediaType.APPLICATION_JSON).content("{\"choiceIndex\":0}"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void savingAndResumingShareTheirOwnSmallerAllowance() throws Exception {
+        mvc.perform(post("/api/games/abc/resume-code")).andExpect(status().isOk());
+        mvc.perform(post("/api/games/resume").contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"K7Q2M9XD\"}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists("Retry-After"));
     }
 }

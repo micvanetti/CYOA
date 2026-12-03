@@ -31,12 +31,13 @@ import static com.adventuregame.model.GameModels.*;
 @Service
 public class GameService {
     private static final Logger log = LoggerFactory.getLogger(GameService.class);
-    private static final int MAX_SESSIONS = 50;
 
     private final OpenAiStoryGenerator generator;
     private final GameStore store;
     private final Duration sessionTtl;
     private final Duration savedGameTtl;
+    private final int maxGames;
+    private final int maxSaves;
     private final ConcurrentMap<String, Session> sessions = new ConcurrentHashMap<>();
     private final ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
     private final ScheduledExecutorService janitor = Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().name("game-janitor").factory());
@@ -46,6 +47,8 @@ public class GameService {
         this.store = store;
         this.sessionTtl = props.game().sessionTtl();
         this.savedGameTtl = props.game().savedGameTtl();
+        this.maxGames = props.game().maxGames();
+        this.maxSaves = props.game().maxSaves();
         // Games are removed once they have been idle for the whole TTL, even if nobody starts a new game.
         this.janitor.scheduleWithFixedDelay(this::sweep, 1, 1, TimeUnit.MINUTES);
     }
@@ -77,7 +80,7 @@ public class GameService {
 
     /** Starts a game from a ready-made book. The whole story exists, so play can begin straight away. */
     public GameState startBook(Adventure adventure, int startId) {
-        requireCapacity();
+        // No capacity check: a library game costs no AI call, and starting them is rate-limited.
         // Library books have no difficulty choice: they are played exactly as written ("Medium" = values unchanged).
         Session session = new Session(UUID.randomUUID().toString(), newGame(adventure, null, "Medium", true, startId));
         sessions.put(session.id, session);
@@ -239,6 +242,13 @@ public class GameService {
             }
             snapshot = session.snapshot();
         }
+        try {
+            if (store.countSaves() >= maxSaves) {
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Saving is full right now. Try again later.");
+            }
+        } catch (DataAccessException exception) {
+            throw unavailable(exception);
+        }
         // Short codes can collide with another game's code; draw again until a free one is found.
         for (int attempt = 0; attempt < 50; attempt++) {
             String code = ResumeCode.generate();
@@ -264,6 +274,7 @@ public class GameService {
             throw unavailable(exception);
         }
         if (snapshot == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "That resume code was not found or has expired.");
+        if (!snapshot.library()) requireCapacity();
         Session session = new Session(UUID.randomUUID().toString(), snapshot);
         sessions.put(session.id, session);
         persist(session);
@@ -281,10 +292,10 @@ public class GameService {
         store.deleteGame(id);                       // at once, so a reload cannot bring the game back from its autosave
     }
 
-    /** Every new AI game costs several OpenAI calls, so the number of live games is capped. */
+    /** Every AI game costs several OpenAI calls, so the number of live AI games is capped. Library games do not count. */
     private void requireCapacity() {
         evictExpired();
-        if (sessions.size() >= MAX_SESSIONS) {
+        if (sessions.values().stream().filter(session -> !session.library).count() >= maxGames) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Too many games are running right now. Try again in a few minutes.");
         }
     }

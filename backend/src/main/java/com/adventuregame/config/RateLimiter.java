@@ -21,8 +21,8 @@ public class RateLimiter {
     private final Map<String, Deque<Long>> clients = new HashMap<>();
     private final Deque<Long> everyone = new ArrayDeque<>();
 
-    public RateLimiter(AppProperties.RateLimit config) {
-        this(config.perClient(), config.global(), config.window(), System::currentTimeMillis);
+    public RateLimiter(int perClient, int global, Duration window) {
+        this(perClient, global, window, System::currentTimeMillis);
     }
 
     RateLimiter(int perClient, int global, Duration window, LongSupplier clock) {

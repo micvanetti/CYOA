@@ -77,6 +77,10 @@ public class GameStore {
                 .param("hash", codeHash).param("game", gameId).param("data", json.writeValueAsString(snapshot)).update();
     }
 
+    public long countSaves() {
+        return db.sql("SELECT count(*) FROM saves").query(Long.class).single();
+    }
+
     /** Looks a save up and marks it as used, which restarts its expiry time. */
     public Snapshot findSave(String codeHash, Duration maxIdle) {
         return db.sql("""

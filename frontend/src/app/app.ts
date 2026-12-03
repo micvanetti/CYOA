@@ -28,6 +28,14 @@ export class App implements OnInit, OnDestroy {
     { name: 'Prison Break', label: 'Prison Break', description: 'Plan an escape from a castle, prison, or another heavily guarded place.' }
   ];
   protected readonly difficulties: Difficulty[] = ['Easy', 'Medium', 'Hard', 'Very Hard'];
+  /** What the player sees for each level. The API, saved games and the styles keep using the names above. */
+  private static readonly LEVEL_NAMES: Record<string, string> = {
+    'Easy': 'Tourist Mode',
+    'Medium': 'Zero Bragging Rights',
+    'Hard': 'Ego over Sanity',
+    'Very Hard': 'An Exercise in Futility',
+  };
+  protected levelName(level: string): string { return App.LEVEL_NAMES[level] ?? level; }
 
   protected readonly game = signal<GameState | null>(null);
   protected readonly loading = signal(false);

@@ -3,8 +3,9 @@ server:
   compression:
     enabled: true             # JSON responses shrink to about a quarter
 
-  # Behind a load balancer (AWS ALB, nginx) set FORWARD_HEADERS_STRATEGY=framework so the rate limit sees the player's
-  # address and not the balancer's. Leave it as "none" when the backend is reached directly, or the header can be faked.
+  # Behind a load balancer (AWS ALB, nginx) set FORWARD_HEADERS_STRATEGY=native so the rate limit sees the player's
+  # address and not the balancer's. "native" trusts the header only from private-network proxies; "framework" trusts
+  # it from anyone, so a client could fake its address. Leave it as "none" when the backend is reached directly.
   forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
 
 management:
@@ -43,10 +44,14 @@ app:
   game:
     session-ttl: 30m          # idle time after which a game is removed; reloading the page does not end it
     saved-game-ttl: 90d       # a resume code stops working after this long without being used
+    max-games: 50             # live games that use the AI at the same time (library games do not count)
+    max-saves: 5000           # resume codes stored at the same time; creating more is refused until old ones expire
   rate-limit:
     enabled: true               # applies to starting a generated story, choosing its difficulty and retrying generation
     per-client: 20              # per client address and window (a normal game uses 2)
     global: 300                 # per window for everybody together, a ceiling on the OpenAI bill
     window: 1h
+    light-per-client: 30        # starting a library book, creating a resume code and resuming, per client and window
+    light-global: 1000          # the same, for everybody together
   library:
     directory: library          # book .json files; they are read once, when the backend starts

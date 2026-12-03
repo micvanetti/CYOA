@@ -18,13 +18,3 @@ CREATE TABLE IF NOT EXISTS saves (
 );
 
 CREATE INDEX IF NOT EXISTS saves_game_id ON saves (game_id);
-
--- OpenAI usage per day and model; the cost is worked out from the token counts when the report is read.
-CREATE TABLE IF NOT EXISTS api_usage (
-    day           date   NOT NULL,
-    model         text   NOT NULL,
-    calls         bigint NOT NULL DEFAULT 0,
-    input_tokens  bigint NOT NULL DEFAULT 0,
-    output_tokens bigint NOT NULL DEFAULT 0,
-    PRIMARY KEY (day, model)
-);

@@ -417,6 +417,9 @@ a.pill:focus-visible, button:focus-visible, .search:focus-visible, .genre-select
 .tile .level-name { font: 400 20px/1.2 var(--font-head); text-transform: uppercase; }
 .tile .desc { display: block; margin-top: 2px; color: var(--text); font-size: 15px; }
 
+/* the difficulty buttons are narrower than the page and centred; they shrink on a small screen */
+.tile[data-level] { width: 420px; max-width: 100%; justify-self: center; }
+
 .tile[data-level="Easy"] .num { background: var(--green); color: #fff; }
 .tile[data-level="Medium"] .num { background: var(--blue); color: #fff; }
 .tile[data-level="Hard"] .num { background: var(--orange); color: #000; }

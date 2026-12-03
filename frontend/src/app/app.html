@@ -92,7 +92,7 @@
                 @for (book of visibleBooks(); track book.id) {
                   <button type="button" class="opt book" (click)="startBook(book)" [disabled]="loading()">
                     <span class="book-genre">{{ genreLabel(book.genre ?? 'Library') }}</span>
-                    <span class="book-level">{{ book.difficulty }}</span>
+                    <span class="book-level">{{ levelName(book.difficulty) }}</span>
                     <strong class="book-title">{{ book.title }}</strong>
                     @if (book.author) { <span class="book-author">by {{ book.author }}</span> }
                     @if (book.description) { <span class="book-text">{{ book.description }}</span> }
@@ -139,7 +139,7 @@
                       [class.picked]="chosenDifficulty() === difficulty"
                       (click)="chooseDifficulty(difficulty)" [disabled]="chosenDifficulty() !== null">
                 <span class="num">{{ i + 1 }}</span>
-                <span class="label"><strong class="level-name">{{ difficulty }}</strong></span>
+                <span class="label"><strong class="level-name">{{ levelName(difficulty) }}</strong></span>
               </button>
             }
           </div>
@@ -185,7 +185,7 @@
         <div class="meta">
           <div class="tags">
             <span class="tag">{{ genreLabel(game()!.adventure.genre) }}</span>
-            @if (game()!.difficulty && !game()!.library) { <span class="tag dark">{{ game()!.difficulty }}</span> }
+            @if (game()!.difficulty && !game()!.library) { <span class="tag dark">{{ levelName(game()!.difficulty!) }}</span> }
           </div>
           <div class="hp" aria-label="Current health">
             <span class="hp-label">Hit points</span>

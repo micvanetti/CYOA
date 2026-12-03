@@ -74,6 +74,7 @@ class LibraryServiceTest {
                 .replace("\"id\": 2, \"text\": \"Won.\", \"type\": \"END\"", "\"id\": 2, \"text\": \"Won.\", \"options\": [ { \"description\": \"Back\", \"gotoId\": 1 } ]")
                 .replace("\"id\": 3, \"text\": \"Lost.\", \"type\": \"END\", \"outcome\": \"ENDING\"", "\"id\": 3, \"text\": \"Lost.\", \"options\": [ { \"description\": \"Back\", \"gotoId\": 1 } ]"));
         write("dead-end.json", GOOD_BOOK.replace("\"id\": 2, \"text\": \"Won.\", \"type\": \"END\"", "\"id\": 2, \"text\": \"Won.\", \"type\": \"NODE\""));
+        write("no-win.json", GOOD_BOOK.replace("\"id\": 2, \"text\": \"Won.\", \"type\": \"END\"", "\"id\": 2, \"text\": \"Won.\", \"type\": \"END\", \"outcome\": \"ENDING\""));
         write("duplicate-id.json", GOOD_BOOK.replace("\"id\": 3", "\"id\": 2").replace("\"gotoId\": 3", "\"gotoId\": 2"));
         write("not-json.json", "this is not json");
         write("notes.txt", GOOD_BOOK);
