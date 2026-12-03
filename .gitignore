@@ -1,14 +1,13 @@
 # Environment variables / secrets
 .env
 .env.*
-!.env.example
 **/.env
 **/.env.*
+!.env.example
+!**/.env.example
 
 # Angular cache
 frontend/.angular/
-
-# Spring Boot cache
 
 # Node dependencies
 frontend/node_modules/

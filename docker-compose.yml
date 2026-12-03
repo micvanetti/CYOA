@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: adventure
       POSTGRES_USER: adventure
-      POSTGRES_PASSWORD: adventure
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-adventure}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
@@ -28,7 +28,7 @@ services:
     environment:
       DB_URL: jdbc:postgresql://db:5432/adventure
       DB_USER: adventure
-      DB_PASSWORD: adventure
+      DB_PASSWORD: ${DB_PASSWORD:-adventure}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
 
 volumes:
