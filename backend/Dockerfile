@@ -12,7 +12,7 @@ COPY src src
 RUN mvn -B -q -DskipTests package              # the tests need Docker themselves, so they run in CI, not here
 
 # ---- runtime stage: only a JRE, running as a normal user
-FROM eclipse-temurin:25-jre@sha256:9d77fb5aea608a432ba5d27f56955e785b8f7f2f646672f702d1c662d4de556c
+FROM eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a
 RUN useradd --system --uid 10001 --home-dir /app app
 WORKDIR /app
 COPY --from=build /build/target/*.jar app.jar
